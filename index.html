@@ -41,6 +41,11 @@ textarea{font-family:Consolas,monospace;font-size:13px;width:100%;border:3px sol
 .swatches{display:flex;gap:8px;justify-content:center;margin:12px 0}
 .sw{width:36px;height:36px;border-radius:50%;border:4px solid #3b2a20;cursor:pointer}
 .sw.sel{outline:4px solid #ff6b8b;outline-offset:2px}
+.emoRow{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:10px 0 4px}
+.emoRow button{font-size:22px;width:44px;height:44px;border:3px solid #3b2a20;border-radius:50%;background:#fff8ea;cursor:pointer;box-shadow:0 3px 0 #3b2a20;padding:0}
+.emoRow button:active{transform:translateY(2px);box-shadow:0 1px 0 #3b2a20}
+.lchat{min-height:20px;font-size:16px;line-height:1.45;margin-bottom:6px}
+.lchat div:first-child{font-weight:bold}
 .hats{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:4px 0 10px}
 .hat{width:52px;height:52px;border:3px solid #3b2a20;border-radius:14px;background:#fff8ea;cursor:pointer;box-shadow:0 3px 0 #3b2a20}
 .hat.sel{outline:4px solid #ff6b8b;outline-offset:1px;background:#fff1c4}
@@ -101,6 +106,7 @@ select{font:inherit;font-size:17px;padding:6px 10px;border:3px solid #3b2a20;bor
   <div class="help">
     🎮 <b>WASD</b> 이동 · <b>마우스</b> 조준 · <b>클릭</b> 발사<br>
     🔢 <b>1 / 2 / 3</b> 무기 교체 · <b>R</b> 장전 · <b>E</b> 무기 바꿔 줍기<br>
+    😀 <b>T</b> 이모티콘 열기 → <b>1~8</b> 또는 클릭 (휴대폰은 😀 버튼)<br>
     🥕 <b>Q</b> 당근 먹기 (체력 +40) · 🎈 <b>G</b> 물풍선 던지기<br>
     🛩️ <b>스페이스 / 클릭</b> 종이비행기에서 뛰어내리기<br>
     🔊 <b>M</b> 모든 소리 끄기 · <b>N</b> 배경음악 켜기/끄기<br>
@@ -123,6 +129,8 @@ select{font:inherit;font-size:17px;padding:6px 10px;border:3px solid #3b2a20;bor
     <button class="btn" id="bStart">▶ 게임 시작!</button>
   </div>
   <div id="lobbyMsg" class="small"></div>
+  <div class="emoRow" id="lemo"></div>
+  <div class="lchat" id="lchat"></div>
   <button class="btn gray" id="bLeave">나가기</button>
 </div></div>
 
@@ -446,7 +454,10 @@ class Game {
       if (!p.alive || !p.down) continue;
       const helper = this.players.some(q => q !== p && q.alive && !q.down && q.st === 'ground' && q.tm === p.tm && dist(p.x, p.y, q.x, q.y) < 75);
       p.rev = helper ? p.rev + dt / 3.5 : Math.max(0, p.rev - dt * .5);
-      if (p.rev >= 1) { p.down = false; p.rev = 0; p.hp = 35; p.downBy = null; this.emit({ k: 'revive', id: p.id, x: Math.round(p.x), y: Math.round(p.y) }); }
+      if (p.rev >= 1) {
+        p.down = false; p.rev = 0; p.hp = 35; p.downBy = null; this.emit({ k: 'revive', id: p.id, x: Math.round(p.x), y: Math.round(p.y) });
+        if (p.bot && this.R() < .4) this.emit({ k: 'emo', id: p.id, e: this.R() < .5 ? 6 : 7 });   // 봇: ❤️/🙏
+      }
     }
     this.updZone(dt);
   }
@@ -603,6 +614,7 @@ class Game {
     q.down = true; q.hp = 100; q.rev = 0; q.rl = 0; q.heal = 0;
     q.downBy = att && att !== q ? att : null; q.downW = wk;
     this.emit({ k: 'down', v: q.id, a: q.downBy ? q.downBy.id : -1, w: wk, x: Math.round(q.x), y: Math.round(q.y) });
+    if (q.bot && this.R() < .35) this.emit({ k: 'emo', id: q.id, e: 2 });     // 봇: 😭 살려줘
   }
 
   kill(q, att, wk) {
@@ -610,6 +622,7 @@ class Game {
     q.hp = 0; q.alive = false; q.down = false;
     const real = att && att !== q && !this.ally(att, q);
     if (real) att.kills++;
+    if (real && att.bot && att.alive && this.R() < .3) this.emit({ k: 'emo', id: att.id, e: this.R() < .5 ? 4 : 1 });   // 봇: 😎/😂
     let pl = 0;
     if (this.ts === 1) pl = q.place = this.players.filter(p => p.alive).length + 1;
     else if (!this.players.some(p => p.alive && p.tm === q.tm)) {
@@ -923,6 +936,7 @@ function sfx(n, x, y) {
     case 'land': tone(120, .15, 'sine', .2, 60); break;
     case 'eat': for (let i = 0; i < 4; i++) noise(.05, .12, 2500, i * .2, 'highpass'); break;
     case 'heal': tone(523, .1, 'sine', .1); tone(784, .15, 'sine', .1, 0, .1); break;
+    case 'emo': tone(988, .07, 'sine', .08 * v, 1320); tone(1320, .09, 'sine', .07 * v, 0, .07); break;
     case 'throw': noise(.15, .08 * v, 2000, 0, 'bandpass'); break;
     case 'alarm': tone(880, .2, 'square', .06); tone(660, .25, 'square', .06, 0, .22); break;
     case 'win': [523, 659, 784, 1047].forEach((f, i) => tone(f, .25, 'triangle', .12, 0, i * .15)); break;
@@ -1034,7 +1048,7 @@ function beginView(d) {
     on: true, you: d.you, obs: m.obs, rugs: m.rugs, slow: m.slow, map: mapId, inSlow: null, info: new Map(), items: new Map(), A: null, B: null, tA: 0, tB: 0, iv: 50,
     parts: [], pops: [], feed: [], shake: 0, msg: `${MAPS[mapId].n} 맵! 🛩️ 스페이스바로 뛰어내려요`, msgT: 5, ended: false, dead: false,
     spec: -1, plane: d.plane, total: d.total, zoom: .6, camX: MAP / 2, camY: MAP / 2, punch: new Map(), recoil: new Map(),
-    killedBy: '', myPlace: 0, result: null, ts: d.ts || 1, nt: d.nt || 0,
+    killedBy: '', myPlace: 0, result: null, ts: d.ts || 1, nt: d.nt || 0, emo: new Map(), chat: [],
   });
   for (const [id, name, color, bot, tm, hat] of d.info) V.info.set(id, { name, color, bot, tm: tm == null ? id : tm, hat: hat | 0 });
   V.myTm = V.info.has(V.you) ? V.info.get(V.you).tm : -1;
@@ -1042,7 +1056,7 @@ function beginView(d) {
   hideAll(); document.body.classList.add('ingame');
   keepAwake(true);
 }
-function endView() { V.on = false; document.body.classList.remove('ingame'); hidePanel(); keepAwake(false); }
+function endView() { V.on = false; EMO.open = false; document.body.classList.remove('ingame'); hidePanel(); keepAwake(false); }
 // 휴대폰 화면이 게임 중에 꺼지지 않게 (지원하는 브라우저에서만)
 let wakeLock = null;
 async function keepAwake(on) {
@@ -1131,6 +1145,16 @@ function onEvent(e) {
       if (e.v === V.you) { V.msg = '😵 기절했어요! 팀원 옆으로 기어가요'; V.msgT = 3.5; }
       else if (isMate(e.v)) { V.msg = `🆘 ${vic} 기절! 옆에 붙어 있으면 살릴 수 있어요`; V.msgT = 3; }
       else if (e.a === V.you) { V.msg = '💫 ' + vic + ' 기절시켰어요!'; V.msgT = 2; sfx('kill'); }
+      break;
+    }
+    case 'emo': {
+      if (!(e.e >= 0 && e.e < EMOTES.length)) break;
+      const now = performance.now();
+      V.emo.set(e.id, { e: e.e, t: now }); EMO.recv = (EMO.recv || 0) + 1;
+      V.chat.unshift({ n: nm(e.id), e: e.e, t: now, mine: e.id === V.you || isMate(e.id) });
+      if (V.chat.length > 8) V.chat.pop();
+      const p = V.B && V.B.Pm.get(e.id);
+      if (e.id === V.you) sfx('emo'); else if (p) sfx('emo', p.x, p.y);
       break;
     }
     case 'revive':
@@ -1622,6 +1646,70 @@ function drawHamster(x, y, a, ci, o) {
   ctx.restore();
 }
 
+/* ---------------- 이모티콘 채팅 ---------------- */
+const EMOTES = ['😀', '😂', '😭', '😡', '😎', '👍', '❤️', '🙏'];
+const EMO = { open: false, btns: [], last: 0, hostLast: new Map() };
+function sendEmote(i) {
+  EMO.open = false;
+  const now = performance.now(); if (now - EMO.last < 800) return; EMO.last = now;     // 도배 방지
+  if (NET.mode === 'client') send(NET.host, { t: 'emo', e: i });
+  else hostEmote(0, i);
+}
+function hostEmote(pid, i) {               // 호스트(혼자 하기 포함)가 받아서 모두에게 퍼뜨려요
+  i = i | 0; if (i < 0 || i >= EMOTES.length) return;
+  const now = performance.now(); if (now - (EMO.hostLast.get(pid) || 0) < 700) return; EMO.hostLast.set(pid, now);
+  if (G && V.on) { G.emit({ k: 'emo', id: pid, e: i }); return; }
+  const l = NET.lobby.find(x => x.pid === pid); if (!l) return;
+  const msg = { t: 'lchat', n: l.name, e: i };
+  for (const c of NET.conns) if (c.pid != null) send(c.conn, msg);
+  addLobbyChat(l.name, i);
+}
+function addLobbyChat(name, i) {
+  const box = $('lchat'); if (!box) return;
+  const d = document.createElement('div'); d.textContent = `${name}: ${EMOTES[i] || ''}`;
+  box.prepend(d); while (box.children.length > 5) box.lastChild.remove();
+  sfx('emo');
+}
+function drawEmoBubble(p, now) {
+  const em = V.emo && V.emo.get(p.id); if (!em) return;
+  const age = now - em.t; if (age > 2600) { V.emo.delete(p.id); return; }
+  const pop = age < 160 ? .6 + .4 * (age / 160) * 1.15 : 1, a = age > 2200 ? 1 - (age - 2200) / 400 : 1;
+  const x = p.x, y = p.y - 84 - Math.min(1, age / 200) * 6;
+  ctx.save(); ctx.globalAlpha = a; ctx.translate(x, y); ctx.scale(pop, pop);
+  rr(-25, -20, 50, 44, 16); ctx.fillStyle = 'rgba(30,18,10,.25)'; ctx.fill();      // 아래 그림자
+  ctx.beginPath(); ctx.moveTo(-7, 18); ctx.lineTo(0, 30); ctx.lineTo(7, 18); ctx.closePath(); fs('#ffffff', 3);
+  rr(-25, -24, 50, 44, 16); fs('#ffffff', 3);
+  ctx.fillStyle = '#fff'; ctx.fillRect(-6, 15, 12, 6);
+  ctx.font = '28px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(EMOTES[em.e] || '', 0, -1);
+  ctx.restore();
+}
+function drawEmoBar(now) {                 // T 키 / 😀 버튼으로 여는 이모티콘 막대
+  EMO.btns = [];
+  if (!EMO.open) return;
+  const n = EMOTES.length, gap = TOUCH.on ? 52 : 58, r = TOUCH.on ? 22 : 25, y = TOUCH.on ? H * .5 - 70 : H - 150, x0 = W / 2 - (n - 1) * gap / 2;
+  panel(x0 - gap / 2 - 6, y - r - 14, n * gap + 12, r * 2 + (TOUCH.on ? 28 : 40));
+  EMOTES.forEach((e, i) => {
+    const x = x0 + i * gap;
+    circ(x, y, r); fs('#fff8ea', 3);
+    ctx.font = `${r * 1.15}px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(e, x, y + 1);
+    if (!TOUCH.on) drawLabel(x, y + r + 12, '' + (i + 1), 13);
+    EMO.btns.push({ x, y, r, fn: () => sendEmote(i) });
+  });
+  if (!TOUCH.on) drawLabel(W / 2, y - r - 28, '숫자 1~8 또는 클릭 · T / Esc 닫기', 15);
+}
+function drawChatLog(now) {                // 화면 왼쪽: 최근 이모티콘
+  if (!V.chat || !V.chat.length) return;
+  V.chat = V.chat.filter(c => now - c.t < 7000);
+  const size = TOUCH.on ? 14 : 17, step = size + 7;
+  let y = TOUCH.on ? H * .42 : H - 140;
+  for (const c of V.chat.slice(0, 5)) {
+    drawLabel(16, y, `${c.n}: ${EMOTES[c.e] || ''}`, size, clamp((7000 - (now - c.t)) / 800, 0, 1), c.mine ? '#ffe14d' : '#fff', 'left');
+    y += TOUCH.on ? step : -step;
+  }
+}
+
 /* ---------------- 꾸미기 모자 ---------------- */
 const HATS = [['없음', '🚫'], ['리본', '🎀'], ['왕관', '👑'], ['실크햇', '🎩'], ['고깔모자', '🎉'], ['해바라기', '🌻'],
               ['딸기 모자', '🍓'], ['버섯 모자', '🍄'], ['야구모자', '🧢'], ['천사 고리', '😇']];
@@ -1957,6 +2045,7 @@ function render() {
     ctx.save(); ctx.globalAlpha = .4; drawPlayer(p, now, false); ctx.restore();
   }
   for (const p of ground) drawTag(p);
+  for (const p of ground) drawEmoBubble(p, now);
   for (const b of B.T) { ctx.fillStyle = 'rgba(40,20,10,.25)'; ctx.beginPath(); ctx.ellipse(b[0], b[1], 9, 5, 0, 0, 7); ctx.fill(); circ(b[0], b[1] - b[2], 10); fs('#5ab4f0', 3); circ(b[0] - 3, b[1] - b[2] - 4, 2.5); ctx.fillStyle = '#fff'; ctx.fill(); }
   if (V.rings && V.rings.length) {      // 도토리 폭발 충격파
     V.rings = V.rings.filter(r => now - r.t < 400);
@@ -2124,6 +2213,14 @@ function drawHUD(me, ps, t, now, dt) {
     TOUCH.btns = [];
     if (V.dead && !V.ended) drawLabel(W / 2, H - 50, `👀 관전 중: ${nm(V.spec)}   (${TOUCH.on ? '터치' : '클릭'}하면 다른 햄스터 보기)`, 20);
   }
+  drawChatLog(now);
+  EMO.toggle = null;
+  if (TOUCH.on) {                          // 휴대폰: 😀 버튼 (미니맵 왼쪽)
+    const t = EMO.toggle = { x: W - 174, y: 38, r: 24 };
+    circ(t.x, t.y, t.r); fs(EMO.open ? '#ffd25e' : 'rgba(255,250,240,.9)', 3);
+    ctx.font = '22px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('😀', t.x, t.y + 1);
+  } else if (!EMO.open) drawLabel(W / 2, H - 14, '😀 T: 이모티콘', 13, .7);
+  drawEmoBar(now);
   if (!sndOn) drawLabel(14, 98, '🔇 소리 꺼짐 (M)', 14, 1, '#fff', 'left');
   else if (!MUSIC.on) drawLabel(14, 98, '🎵 음악 꺼짐 (N)', 14, 1, '#fff', 'left');
   if (TOUCH.on && H > W) {
@@ -2196,9 +2293,14 @@ addEventListener('keydown', e => {
     case 'KeyR': edges.reload = true; break;
     case 'KeyQ': edges.heal = true; break;
     case 'KeyG': edges.thr = true; break;
-    case 'Digit1': edges.slot = 0; break;
-    case 'Digit2': edges.slot = 1; break;
-    case 'Digit3': edges.slot = 2; break;
+    case 'KeyT': if (V.on) EMO.open = !EMO.open; break;
+    case 'Escape': EMO.open = false; break;
+    case 'Digit1': case 'Digit2': case 'Digit3': case 'Digit4': case 'Digit5': case 'Digit6': case 'Digit7': case 'Digit8': {
+      const n = +e.code.slice(5) - 1;
+      if (EMO.open && V.on) sendEmote(n);          // 이모티콘 막대가 열려 있으면 숫자 = 이모티콘
+      else if (n < 3) edges.slot = n;
+      break;
+    }
     case 'KeyM': sndOn = !sndOn; break;
     case 'KeyN': toggleMusic(); break;
   }
@@ -2215,6 +2317,7 @@ cv.addEventListener('mousedown', e => {
   if (e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents) return;
   initAudio(); TOUCH.on = false;
   if (e.button !== 0) return;
+  for (const b of EMO.btns) if ((e.clientX - b.x) ** 2 + (e.clientY - b.y) ** 2 < b.r * b.r) { b.fn(); return; }   // 이모티콘 클릭은 발사 안 해요
   mouse.down = true;
   const me = myView();
   if (me && me.alive && me.st === 0) edges.jump = true;
@@ -2237,6 +2340,10 @@ cv.addEventListener('touchstart', e => {
   for (const t of e.changedTouches) {
     const x = t.clientX, y = t.clientY, me = myView();
     if (!V.on) continue;
+    const tg = EMO.toggle;
+    if (tg && (x - tg.x) ** 2 + (y - tg.y) ** 2 < (tg.r + 10) ** 2) { EMO.open = !EMO.open; continue; }
+    const eb = EMO.btns.find(b => (x - b.x) ** 2 + (y - b.y) ** 2 < (b.r + 6) ** 2);
+    if (eb) { eb.fn(); continue; }
     if (V.dead || !me || !me.alive) { cycleSpec(); continue; }
     if (me.st === 0) { edges.jump = true; continue; }
     const b = hitBtn(x, y);
@@ -2457,6 +2564,8 @@ function hostOnData(c, d) {
       const r = await connRoute(c.conn), l = NET.lobby.find(x => x.pid === c.pid);
       if (l && r && l.route !== r) { l.route = r; broadcastLobby(); }
     }, ms);
+  } else if (d.t === 'emo') {
+    if (c.pid != null) hostEmote(c.pid, d.e);
   } else if (d.t === 'team') {
     if (c.pid != null && !(G && V.on)) moveTeam(c.pid);
   } else if (d.t === 'in') {
@@ -2514,6 +2623,7 @@ function clientOnData(d) {
     case 'welcome': NET.myPid = d.pid; break;
     case 'lobby': if (!V.on || !d.inGame) { if (V.on) endView(); NET.code = d.code; renderLobby(d); } break;
     case 'full': toast('방이 가득 찼어요 (최대 16명)'); leaveToMenu(); break;
+    case 'lchat': addLobbyChat(String(d.n || '?').slice(0, 10), d.e | 0); break;
     case 'start': beginView(d); break;
     case 's': if (V.on) applySnap(d.s); break;
   }
@@ -2524,6 +2634,7 @@ function leaveToMenu() {
   const peer = NET.peer;
   NET.mode = null; NET.peer = null; NET.host = null; NET.conns = []; NET.lobby = []; NET.code = '';
   if (peer) try { peer.destroy(); } catch (e) {}
+  $('lchat').innerHTML = '';
   endView(); hideAll(); $('menu').classList.add('show');
 }
 
@@ -2647,6 +2758,10 @@ function buildHats() {                     // 내 햄스터 색으로 모자 미
   });
 }
 buildHats();
+EMOTES.forEach((em, i) => {                // 대기실 이모티콘 버튼
+  const b = document.createElement('button'); b.textContent = em; b.onclick = () => { initAudio(); sendEmote(i); };
+  $('lemo').appendChild(b);
+});
 $('nameIn').value = myName;
 $('nameIn').oninput = () => { myName = $('nameIn').value.trim().slice(0, 10) || '햄찌'; lsSet('hr_name', myName); };
 $('bSolo').onclick = () => { initAudio(); goFull(); startSolo(); };
@@ -2703,9 +2818,10 @@ function runSelfTest() {
     if (location.hash.startsWith('#shottouch')) { TOUCH.on = true; me.bot = false; }
     const shotAt = (location.hash.match(/@(\d+)/) || [])[1];
     const limit = location.hash.startsWith('#shot') ? 60 * (shotAt ? +shotAt : 45) : 60 * 600;
-    let gave = !location.hash.includes('weap');
+    let gave = !location.hash.includes('weap'), emoed = !location.hash.includes('emo');
     for (let i = 0; i < limit && !G.over; i++) {
       G.step(1 / 60);
+      if (!emoed && me.st === 'ground' && G.t > limit / 60 - 1.2) { emoed = true; hostEmote(0, 4); EMO.open = true; }   // 스크린샷용: 말풍선 + 막대
       if (!gave && me.st === 'ground' && G.t > 30) {      // 스크린샷용: 새 무기를 손과 발밑에
         gave = true; me.slots = ['acorn', 'bubble']; me.mags = [3, 18]; me.ammo = 60; me.cur = 0;
         ['acorn', 'bubble', 'sling'].forEach((k, j) => G.addItem(k, me.x - 90 + j * 90, me.y + 110));
@@ -2715,7 +2831,7 @@ function runSelfTest() {
         if (e.k === 'kill') killLog.push(Math.round(G.t) + 's:' + e.w + (e.pl ? '#' + e.pl : ''));
         if (e.k === 'down') downs++;
         if (e.k === 'revive') revives++;
-        if (e.k === 'ex' || e.k === 'bub' || e.k === 'bnc') fx[e.k] = (fx[e.k] || 0) + 1;
+        if (e.k === 'ex' || e.k === 'bub' || e.k === 'bnc' || e.k === 'emo') fx[e.k] = (fx[e.k] || 0) + 1;
         if (e.k === 'sh') fx['sh_' + e.w] = (fx['sh_' + e.w] || 0) + 1;
         if ((e.k === 'kill' || e.k === 'down') && e.a >= 0 && G.byId.get(e.a).tm === G.byId.get(e.v).tm) ffBad++;
       }
@@ -2723,6 +2839,10 @@ function runSelfTest() {
       if (i % 30 === 0) { lastFrame = 0; render(); frames++; }
     }
     render();
+    if (location.hash.includes('emo')) {   // 스크린샷용: 찍는 순간까지 말풍선 유지
+      const other = G.players.find(p => p.id !== 0 && p.alive);
+      setInterval(() => { onEvent({ k: 'emo', id: 0, e: 4 }); if (other) onEvent({ k: 'emo', id: other.id, e: 1 }); }, 1000);
+    }
     const alive = G.players.filter(p => p.alive);
     const sample = `const peerConfiguration = {};\n(async () => {})();\niceServers: [\n  { urls: "stun:stun.relay.metered.ca:80" },\n  { urls: "turn:global.relay.metered.ca:80", username: "abc", credential: "x/y+z" },\n  {\n    urls: "turn:global.relay.metered.ca:443?transport=tcp",\n    username: 'abc',\n    credential: "x/y+z",\n  },\n],`;
     let parsed = 'fail';
@@ -2736,7 +2856,7 @@ function runSelfTest() {
         MUSIC.track = 'game'; musicTick(); music = 'ok(' + n + ' steps)';
       }
     } catch (e) { music = 'ERR ' + e.message; }
-    out = `music=${music} OK t=${G.t.toFixed(1)} over=${G.over} alive=${alive.length} kills=${G.players.reduce((a, p) => a + p.kills, 0)} items=${G.items.size} frames=${frames} snapBytes=${JSON.stringify(G.snap()).length} zoneStage=${G.zone.st} ts=${G.ts} players=${G.players.length} downs=${downs} revives=${revives} ffBad=${ffBad} winTeam=${(G.players.find(p => p.alive) || {}).tm} places=${G.players.map(p => p.tm + ':' + p.place).join(',')}\nfx: ${JSON.stringify(fx)}\nkills: ${killLog.join(' ')}`;
+    out = `music=${music} OK t=${G.t.toFixed(1)} over=${G.over} alive=${alive.length} kills=${G.players.reduce((a, p) => a + p.kills, 0)} items=${G.items.size} frames=${frames} snapBytes=${JSON.stringify(G.snap()).length} zoneStage=${G.zone.st} ts=${G.ts} players=${G.players.length} downs=${downs} revives=${revives} ffBad=${ffBad} winTeam=${(G.players.find(p => p.alive) || {}).tm} places=${G.players.map(p => p.tm + ':' + p.place).join(',')} emoV=${V.emo.size} chat=${V.chat.length}\nfx: ${JSON.stringify(fx)}\nkills: ${killLog.join(' ')}`;
   } catch (e) { out = 'ERR ' + e.message + '\n' + e.stack; }
   document.title = out.slice(0, 120);
   const pre = document.createElement('pre'); pre.id = 'selftest'; pre.textContent = out; document.body.appendChild(pre);
@@ -2755,16 +2875,22 @@ function runNetTest() {
   let snaps = 0; const origApply = applySnap; applySnap = s => { snaps++; origApply(s); };
   if (role === 'host') {
     myName = '방장'; hostCreate(code);
-    const iv = setInterval(() => { if (NET.lobby.length >= 2 && !G) { L('client joined -> start match'); clearInterval(iv); startMatch(8); } }, 500);
+    const iv = setInterval(() => { if (NET.lobby.length >= 2 && !G) { L('client joined -> start match in 2s'); clearInterval(iv); setTimeout(() => startMatch(8), 2000); } }, 500);
   } else {
     myName = '참가자'; $('codeIn').value = code;
     setTimeout(() => joinRoom(), 1500);
     setInterval(() => { const me = myView(); if (me && me.st === 0 && V.B && V.B.t > 3) edges.jump = true; keys.KeyD = true; }, 200);
+    let lobbyEmo = false, gameEmo = false;
+    setInterval(() => {                     // 이모티콘: 대기실 1번, 게임 중 1번
+      if (!lobbyEmo && NET.myPid != null && !V.on) { lobbyEmo = true; EMO.last = 0; sendEmote(5); L('sent lobby emo'); }
+      if (!gameEmo && V.on && V.B && V.B.t > 6) { gameEmo = true; EMO.last = 0; sendEmote(1); L('sent game emo'); }
+    }, 100);
   }
   setInterval(() => {
     const me = myView();
     pre.textContent = `role=${role} mode=${NET.mode} conns=${NET.conns.length} lobby=${NET.lobby.length} routes=${NET.lobby.map(l => l.route || '-').join(',')} hostOpen=${!!(NET.host && NET.host.open)} viewOn=${V.on} snaps=${snaps}` +
       (me ? ` me:id=${me.id} st=${me.st} x=${me.x} y=${me.y} alive=${me.alive}` : '') + (V.B ? ` gameT=${V.B.t}` : '') +
+      ` lchat=[${$('lchat').textContent}] gameEmoRecv=${EMO.recv || 0}` +
       ` ts=${V.ts} myTm=${V.myTm} teams=${NET.lobby.map(l => l.team).join(',')} lobbyTxt=${$('lobbyMsg').textContent.slice(0, 60)}` + '\n' + log.join('\n');
   }, 250);
   setInterval(() => console.log('NETTEST ' + pre.textContent.replace(/\n/g, ' | ')), 3000);
