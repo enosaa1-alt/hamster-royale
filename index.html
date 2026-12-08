@@ -75,7 +75,8 @@ select{font:inherit;font-size:17px;padding:6px 10px;border:3px solid #3b2a20;bor
   <div class="sub">최후의 햄스터가 해바라기씨를 독차지한다!</div>
   <input id="nameIn" maxlength="10" placeholder="닉네임">
   <div class="swatches" id="swatches"></div>
-  <div class="row">게임 모드 <select id="soloMode"><option value="1">🐹 개인전 (최후의 1마리)</option><option value="2">👥 2:2 팀전</option><option value="3">👥 3:3 팀전</option><option value="4">👥 4:4 팀전</option></select></div>
+  <div class="row">게임 모드 <select id="soloMode"><option value="1">🐹 개인전 (최후의 1마리)</option><option value="2">👥 2:2 팀전</option><option value="3">👥 3:3 팀전</option><option value="4">👥 4:4 팀전</option></select>
+    맵 <select id="mapSel" class="mapSel"></select></div>
   <div class="row"><button class="btn" id="bSolo">🤖 혼자 하기 (봇과 대결)</button><button class="btn gray" id="bMusic" style="font-size:16px">🎵 음악 켜짐</button></div>
   <div class="row"><button class="btn pink" id="bHost">🏠 방 만들기 (친구 초대)</button></div>
   <div class="row"><input id="codeIn" maxlength="5" placeholder="방 코드" style="width:170px;text-transform:uppercase"><button class="btn mint" id="bJoin">🚪 참가하기</button></div>
@@ -111,7 +112,7 @@ select{font:inherit;font-size:17px;padding:6px 10px;border:3px solid #3b2a20;bor
   <div class="plist" id="plist"></div>
   <div id="hostCtl">
     <div class="row">모드 <select id="modeIn"><option value="1">🐹 개인전</option><option value="2">👥 2:2 팀전</option><option value="3">👥 3:3 팀전</option><option value="4">👥 4:4 팀전</option></select>
-      <span id="teamsBox">팀 수 <select id="teamsIn"></select></span></div>
+      <span id="teamsBox">팀 수 <select id="teamsIn"></select></span> 맵 <select id="mapIn" class="mapSel"></select></div>
     <div class="row" id="totalRow">총 인원 (봇 포함) <input type="range" id="totalIn" min="4" max="20" value="16"> <b id="totalLbl">16</b>명</div>
     <button class="btn" id="bStart">▶ 게임 시작!</button>
   </div>
@@ -200,25 +201,44 @@ const BOT_NAMES = ['쳇바퀴장인', '해씨도둑', '볼빵빵', '쫀득이', 
                    '땅콩', '호떡', '찹쌀이', '감자', '꼬물이', '밤톨', '치즈', '누룽지', '두부', '라떼', '보리', '참깨'];
 
 /* ---------------- 맵 생성 (시드 기반: 호스트·참가자 모두 같은 맵) ---------------- */
-function genMap(seed) {
-  const R = rng(seed), obs = [], rugs = [];
-  const rugCols = ['#e7b3a7', '#a8c8e0', '#c7d9a6', '#e9d08f', '#c9b6e4'];
+// 맵 종류: kinds = [종류, 가로, 세로, 개수] (원형은 CIRC 반지름), slow = 느려지는 바닥
+const MAPS = {
+  room: { n: '🛋️ 거실', kinds: [['bed', 240, 330, 3], ['sofa', 260, 110, 6], ['cage', 230, 160, 4], ['shelf', 300, 64, 6], ['table', 170, 170, 6],
+          ['books', 120, 90, 6], ['tissue', 110, 64, 6], ['box', 90, 90, 14], ['blocks', 70, 70, 10], ['plant', 0, 0, 10], ['yarn', 0, 0, 6]] },
+  kitchen: { n: '🍳 부엌', slow: { k: 'milk', n: 8, r: [80, 70], f: .6, msg: '🥛 우유에 미끄러워 느려져요!' },
+          kinds: [['fridge', 140, 120, 5], ['counter', 380, 92, 6], ['stove', 150, 105, 4], ['table', 170, 170, 5], ['chair', 72, 72, 12],
+          ['cereal', 92, 62, 8], ['pot', 0, 0, 8], ['can', 0, 0, 12]] },
+  garden: { n: '🌷 정원', slow: { k: 'pond', n: 5, r: [150, 90], f: .5, msg: '💦 연못이에요! 헤엄치느라 느려요' },
+          kinds: [['shed', 270, 220, 2], ['hedge', 330, 72, 9], ['flowerbed', 210, 110, 6], ['crate', 90, 90, 12], ['rock', 0, 0, 12], ['stump', 0, 0, 8]] },
+};
+const MAP_IDS = Object.keys(MAPS);
+const CIRC = { plant: [40, 14], yarn: [30, 14], pot: [38, 12], can: [24, 8], rock: [32, 24], stump: [36, 14] };
+function genMap(seed, theme) {
+  const M = MAPS[theme] || MAPS.room;
+  const R = rng(seed), obs = [], rugs = [], slow = [];
+  const rugCols = theme === 'garden' ? ['#c9a46b', '#f29bb0', '#f2c94c', '#b48ad8', '#c9a46b'] : theme === 'kitchen' ? ['#e46b5d', '#6c9bd2', '#8cc084', '#f2c94c', '#e46b5d']
+    : ['#e7b3a7', '#a8c8e0', '#c7d9a6', '#e9d08f', '#c9b6e4'];
   for (let i = 0; i < 10; i++) rugs.push({ x: R() * MAP, y: R() * MAP, r: 150 + R() * 200, c: rugCols[i % 5], sq: R() < .5 });
-  const kinds = [['bed', 240, 330, 3], ['sofa', 260, 110, 6], ['cage', 230, 160, 4], ['shelf', 300, 64, 6], ['table', 170, 170, 6],
-                 ['books', 120, 90, 6], ['tissue', 110, 64, 6], ['box', 90, 90, 14], ['blocks', 70, 70, 10], ['plant', 0, 0, 10], ['yarn', 0, 0, 6]];
+  if (M.slow) for (let i = 0, t = 0; i < M.slow.n && t < 200; t++) {
+    const r = M.slow.r[0] + R() * M.slow.r[1], x = 250 + R() * (MAP - 500), y = 250 + R() * (MAP - 500);
+    if (slow.some(s => dist(s.x, s.y, x, y) < s.r + r + 200)) continue;
+    slow.push({ x, y, r, f: M.slow.f, k: M.slow.k, v: R() }); i++;
+  }
+  const kinds = M.kinds;
   function fits(x, y, w, h, pad) {
     if (x < 60 || y < 60 || x + w > MAP - 60 || y + h > MAP - 60) return false;
     for (const o of obs) {
       const ox = o.c ? o.x - o.r : o.x, oy = o.c ? o.y - o.r : o.y, ow = o.c ? o.r * 2 : o.w, oh = o.c ? o.r * 2 : o.h;
       if (x < ox + ow + pad && x + w > ox - pad && y < oy + oh + pad && y + h > oy - pad) return false;
     }
+    for (const s of slow) if (x < s.x + s.r + 30 && x + w > s.x - s.r - 30 && y < s.y + s.r + 30 && y + h > s.y - s.r - 30) return false;
     return true;
   }
   for (const [k, w, h, n] of kinds) {
     for (let i = 0; i < n; i++) {
       for (let tries = 0; tries < 40; tries++) {
-        if (k === 'plant' || k === 'yarn') {
-          const r = k === 'plant' ? 40 + R() * 14 : 30 + R() * 14, x = R() * MAP, y = R() * MAP;
+        if (CIRC[k]) {
+          const r = CIRC[k][0] + R() * CIRC[k][1], x = R() * MAP, y = R() * MAP;
           if (fits(x - r, y - r, r * 2, r * 2, 80)) { obs.push({ k, c: 1, x, y, r, v: R() }); break; }
         } else {
           const rot = R() < .5, ww = rot ? h : w, hh = rot ? w : h, x = R() * (MAP - ww), y = R() * (MAP - hh);
@@ -227,8 +247,9 @@ function genMap(seed) {
       }
     }
   }
-  return { obs, rugs };
+  return { obs, rugs, slow };
 }
+const inSlow = (x, y, slow) => { for (const s of slow) if ((x - s.x) ** 2 + (y - s.y) ** 2 < s.r * s.r) return s; return null; };
 
 /* ---------------- 충돌 ---------------- */
 function pushOut(o, x, y, r) {
@@ -266,7 +287,8 @@ function los(x0, y0, x1, y1, obs) {
 class Game {
   constructor(cfg) {
     this.seed = cfg.seed; this.R = rng(cfg.seed * 7 + 13);
-    this.obs = genMap(cfg.seed).obs;
+    this.map = MAPS[cfg.map] ? cfg.map : 'room';
+    const gm = genMap(cfg.seed, this.map); this.obs = gm.obs; this.slow = gm.slow;
     this.t = 0; this.over = false; this.ev = []; this.nid = 1;
     this.items = new Map(); this.bullets = []; this.thrown = []; this.players = []; this.byId = new Map();
     // 팀 크기 ts (1 = 개인전), 팀 수 nt
@@ -322,7 +344,7 @@ class Game {
   freeSpot(m) {
     for (let k = 0; k < 40; k++) {
       const x = m + this.R() * (MAP - 2 * m), y = m + this.R() * (MAP - 2 * m);
-      if (!pointBlocked(x, y, this.obs) && !pointBlocked(x + 28, y, this.obs) && !pointBlocked(x - 28, y, this.obs) &&
+      if (!inSlow(x, y, this.slow) && !pointBlocked(x, y, this.obs) && !pointBlocked(x + 28, y, this.obs) && !pointBlocked(x - 28, y, this.obs) &&
           !pointBlocked(x, y + 28, this.obs) && !pointBlocked(x, y - 28, this.obs)) return [x, y];
     }
     return null;
@@ -427,7 +449,8 @@ class Game {
       clearEdges(); I.slot = -1; return;
     }
     // ---- 지상 ----
-    const spd = SPEED * (p.heal > 0 ? .6 : 1);
+    const sl = inSlow(p.x, p.y, this.slow);
+    const spd = SPEED * (p.heal > 0 ? .6 : 1) * (sl ? sl.f : 1);
     p.x += ux * spd * dt; p.y += uy * spd * dt;
     this.resolve(p);
     if (I.slot >= 0) { if (I.slot !== p.cur) { p.cur = I.slot; p.rl = 0; p.cd = Math.max(p.cd, .2); } I.slot = -1; }
@@ -523,7 +546,7 @@ class Game {
   }
 
   damage(q, amt, att, wk) {
-    if (!q.alive) return;
+    if (!q.alive || this.over) return;                         // 판이 끝난 뒤엔 피해 없음
     if (att && att !== q && this.ally(att, q)) return;          // 팀킬 없음
     if (q.ar > 0 && !q.down) { const ab = Math.min(q.ar, amt * .5); q.ar -= ab; amt -= ab; }
     q.hp -= amt; q.flash = .12;
@@ -612,7 +635,7 @@ class Game {
     for (let i = 0; i < 20; i++) {
       const a = this.R() * Math.PI * 2, d = Math.sqrt(this.R()) * r;
       const x = clamp(cx + Math.cos(a) * d, 80, MAP - 80), y = clamp(cy + Math.sin(a) * d, 80, MAP - 80);
-      if (!pointBlocked(x, y, this.obs)) return { x, y };
+      if (!pointBlocked(x, y, this.obs) && !inSlow(x, y, this.slow)) return { x, y };
     }
     return { x: cx, y: cy };
   }
@@ -957,10 +980,11 @@ function updMusicBtn() { const b = $('bMusic'); if (b) b.textContent = MUSIC.on 
    ========================================================= */
 const V = { on: false, camX: MAP / 2, camY: MAP / 2, zoom: .6 };
 function beginView(d) {
-  const m = genMap(d.seed);
+  const mapId = MAPS[d.map] ? d.map : 'room', m = genMap(d.seed, mapId);
+  setTheme(mapId);
   Object.assign(V, {
-    on: true, you: d.you, obs: m.obs, rugs: m.rugs, info: new Map(), items: new Map(), A: null, B: null, tA: 0, tB: 0, iv: 50,
-    parts: [], pops: [], feed: [], shake: 0, msg: '🛩️ 종이비행기 출발! 스페이스바로 뛰어내려요', msgT: 5, ended: false, dead: false,
+    on: true, you: d.you, obs: m.obs, rugs: m.rugs, slow: m.slow, map: mapId, inSlow: null, info: new Map(), items: new Map(), A: null, B: null, tA: 0, tB: 0, iv: 50,
+    parts: [], pops: [], feed: [], shake: 0, msg: `${MAPS[mapId].n} 맵! 🛩️ 스페이스바로 뛰어내려요`, msgT: 5, ended: false, dead: false,
     spec: -1, plane: d.plane, total: d.total, zoom: .6, camX: MAP / 2, camY: MAP / 2, punch: new Map(), recoil: new Map(),
     killedBy: '', myPlace: 0, result: null, ts: d.ts || 1, nt: d.nt || 0,
   });
@@ -1086,19 +1110,51 @@ function addPop(x, y, text, col, size, bg) { if (V.pops.length < 80) V.pops.push
    그리기 (만화풍: 굵은 외곽선 + 단색)
    ========================================================= */
 let floorPat = null;
-function makeFloor() {
+const FLOORS = {};
+// 맵별 색: 바깥 배경, 미니맵 바닥/가구, 아래쪽 바닥판
+const THEME = {
+  room: { bg: '#5a4232', mm: '#e9c896', mmo: '#a77b55', slab: ['#b98552', '#6e4a2f'], border: '#8a5a3b' },
+  kitchen: { bg: '#55606b', mm: '#e8eef2', mmo: '#8d9aa6', slab: ['#b9c4cc', '#6d7a85'], border: '#6d7a85' },
+  garden: { bg: '#3d5f2f', mm: '#9fd17e', mmo: '#4f7f3a', slab: ['#8a6a45', '#5a4128'], border: '#7a5232' },
+};
+function makeFloor(theme) {
   const c = document.createElement('canvas'); c.width = c.height = 240;
-  const g = c.getContext('2d'), cols = ['#e9c896', '#e3bf8b', '#eccf9f', '#dfb983'];
-  for (let i = 0; i < 6; i++) {
-    g.fillStyle = cols[i % 4]; g.fillRect(0, i * 40, 240, 40);
-    g.strokeStyle = 'rgba(120,80,40,.28)'; g.lineWidth = 2; g.beginPath();
-    g.moveTo(0, i * 40); g.lineTo(240, i * 40);
-    const off = (i * 97) % 240; g.moveTo(off, i * 40); g.lineTo(off, i * 40 + 40); g.stroke();
-    g.strokeStyle = 'rgba(150,100,50,.13)'; g.beginPath(); g.moveTo(10, i * 40 + 14); g.quadraticCurveTo(120, i * 40 + 6, 230, i * 40 + 20); g.stroke();
+  const g = c.getContext('2d');
+  if (theme === 'kitchen') {                // 체크무늬 타일
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
+      g.fillStyle = (i + j) % 2 ? '#dfe9ef' : '#f7f4ec'; g.fillRect(i * 60, j * 60, 60, 60);
+      g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(i * 60 + 4, j * 60 + 4, 52, 6);
+    }
+    g.strokeStyle = 'rgba(110,130,145,.35)'; g.lineWidth = 2; g.beginPath();
+    for (let k = 0; k <= 240; k += 60) { g.moveTo(k, 0); g.lineTo(k, 240); g.moveTo(0, k); g.lineTo(240, k); }
+    g.stroke();
+  } else if (theme === 'garden') {          // 잔디 + 작은 꽃
+    g.fillStyle = '#93c96f'; g.fillRect(0, 0, 240, 240);
+    const R = rng(77);
+    for (let i = 0; i < 14; i++) { g.fillStyle = R() < .5 ? 'rgba(120,180,90,.5)' : 'rgba(170,215,120,.45)'; g.beginPath(); g.ellipse(R() * 240, R() * 240, 20 + R() * 30, 12 + R() * 18, R() * 3, 0, 7); g.fill(); }
+    g.strokeStyle = 'rgba(70,130,55,.55)'; g.lineWidth = 2; g.lineCap = 'round'; g.beginPath();
+    for (let i = 0; i < 90; i++) { const x = R() * 240, y = R() * 240; g.moveTo(x, y); g.lineTo(x + (R() - .5) * 6, y - 6 - R() * 6); }
+    g.stroke();
+    for (let i = 0; i < 5; i++) {
+      const x = 10 + R() * 220, y = 10 + R() * 220, col = ['#fff', '#ffe14d', '#f29bb0'][i % 3];
+      g.fillStyle = col; for (let p = 0; p < 5; p++) { const a = p / 5 * 7; g.beginPath(); g.arc(x + Math.cos(a) * 3.5, y + Math.sin(a) * 3.5, 2.6, 0, 7); g.fill(); }
+      g.fillStyle = '#f2a33a'; g.beginPath(); g.arc(x, y, 2, 0, 7); g.fill();
+    }
+  } else {                                  // 거실 나무 바닥
+    const cols = ['#e9c896', '#e3bf8b', '#eccf9f', '#dfb983'];
+    for (let i = 0; i < 6; i++) {
+      g.fillStyle = cols[i % 4]; g.fillRect(0, i * 40, 240, 40);
+      g.strokeStyle = 'rgba(120,80,40,.28)'; g.lineWidth = 2; g.beginPath();
+      g.moveTo(0, i * 40); g.lineTo(240, i * 40);
+      const off = (i * 97) % 240; g.moveTo(off, i * 40); g.lineTo(off, i * 40 + 40); g.stroke();
+      g.strokeStyle = 'rgba(150,100,50,.13)'; g.beginPath(); g.moveTo(10, i * 40 + 14); g.quadraticCurveTo(120, i * 40 + 6, 230, i * 40 + 20); g.stroke();
+    }
   }
-  floorPat = ctx.createPattern(c, 'repeat');
+  return ctx.createPattern(c, 'repeat');
 }
-makeFloor();
+let TH = THEME.room;
+function setTheme(id) { if (!FLOORS[id]) FLOORS[id] = makeFloor(id); floorPat = FLOORS[id]; TH = THEME[id] || THEME.room; }
+setTheme('room');
 
 function rr(x, y, w, h, r) {
   r = Math.max(0, Math.min(r, w / 2, h / 2));
@@ -1123,6 +1179,20 @@ function drawLabel(x, y, txt, size, alpha, col, align) {
 }
 
 function drawRug(r) {
+  if (V.map === 'garden') {              // 정원: 흙길/꽃밭 자국
+    ctx.save(); ctx.globalAlpha = .55;
+    ctx.beginPath(); ctx.ellipse(r.x, r.y, r.r * .8, r.r * .5, r.x % 3, 0, 7);
+    ctx.fillStyle = r.sq ? '#c9a46b' : 'rgba(255,255,255,.35)'; ctx.fill();
+    if (!r.sq) { const R2 = rng(r.x | 0); for (let i = 0; i < 18; i++) { circ(r.x + (R2() - .5) * r.r * 1.3, r.y + (R2() - .5) * r.r * .8, 5); ctx.fillStyle = r.c; ctx.fill(); } }
+    ctx.restore(); return;
+  }
+  if (V.map === 'kitchen' && r.sq) {     // 부엌: 줄무늬 발매트
+    const w = r.r * 1.4, h = r.r * .6;
+    ctx.save(); ctx.fillStyle = 'rgba(50,25,10,.16)'; rr(r.x - w / 2 + 3, r.y - h / 2 + 5, w, h, 14); ctx.fill();
+    ctx.globalAlpha = .9; rr(r.x - w / 2, r.y - h / 2, w, h, 14); ctx.fillStyle = r.c; ctx.fill(); ctx.clip();
+    ctx.fillStyle = 'rgba(255,255,255,.55)'; for (let x = r.x - w / 2 + 14; x < r.x + w / 2; x += 34) ctx.fillRect(x, r.y - h / 2, 12, h);
+    ctx.restore(); return;
+  }
   ctx.save();
   ctx.fillStyle = 'rgba(50,25,10,.16)';     // 러그 두께 그림자
   if (r.sq) rr(r.x - r.r + 3, r.y - r.r * .7 + 5, r.r * 2, r.r * 1.4, 30); else { ctx.beginPath(); ctx.ellipse(r.x + 3, r.y + 5, r.r, r.r * .8, 0, 0, 7); }
@@ -1136,7 +1206,9 @@ function drawRug(r) {
 }
 
 /* ---------- 2.5D 입체: 가구마다 높이가 있어서 윗면은 위로 들리고 앞면·그림자가 생겨요 ---------- */
-const OBH = { bed: 55, sofa: 70, cage: 85, shelf: 130, table: 62, books: 34, tissue: 38, box: 64, blocks: 52, plant: 40, yarn: 0 };
+const OBH = { bed: 55, sofa: 70, cage: 85, shelf: 130, table: 62, books: 34, tissue: 38, box: 64, blocks: 52, plant: 40, yarn: 0,
+              fridge: 175, counter: 95, stove: 95, chair: 44, cereal: 80, pot: 46, can: 58,
+              shed: 150, hedge: 78, flowerbed: 26, crate: 60, rock: 0, stump: 34 };
 const K3 = .6;                       // 높이 1 → 화면 위쪽으로 0.6
 const SOFA_COLS = ['#e46b5d', '#6c9bd2', '#8cc084', '#b48ad8'], BLOCK_COLS = ['#5aa7e0', '#f2c94c', '#eb5757', '#6fcf97'];
 function shade(hex, f) {             // f>0 밝게, f<0 어둡게
@@ -1149,6 +1221,9 @@ function obsMain(o) {
     case 'sofa': return SOFA_COLS[o.v * 4 | 0]; case 'table': return '#c08a56'; case 'shelf': return '#8a5a3b';
     case 'bed': return '#e9dfcc'; case 'box': return '#d6a76a'; case 'cage': return '#cfe3ec'; case 'books': return '#6c9bd2';
     case 'tissue': return '#9fd3e8'; case 'blocks': return BLOCK_COLS[o.v * 4 | 0];
+    case 'fridge': return ['#f4f7fa', '#9fd3e8', '#f29bb0'][o.v * 3 | 0]; case 'counter': return '#e8d8bc'; case 'stove': return '#dfe3e8';
+    case 'chair': return '#c08a56'; case 'cereal': return ['#f2c94c', '#e46b5d', '#6c9bd2'][o.v * 3 | 0];
+    case 'shed': return '#c98d5a'; case 'hedge': return '#5fae4f'; case 'flowerbed': return '#9a6a44'; case 'crate': return '#c99a5e';
   }
   return '#999999';
 }
@@ -1162,7 +1237,7 @@ function drawObsShadow(o) {           // 빛은 왼쪽 위 → 그림자는 오�
   ctx.fillStyle = 'rgba(50,25,10,.16)'; rr(x - 5, y + h - 8, w + 10, 15, 7); ctx.fill();
 }
 function covers(o, p) {               // 이 가구가 햄스터를 가리고 있나?
-  if (o.c) return o.k === 'plant' && Math.abs(p.x - o.x) < o.r && p.y < o.y - o.r * .3 && p.y > o.y - o.r - OBH.plant * K3 - 34;
+  if (o.c) { const Hc = OBH[o.k] || 0; return Hc >= 40 && Math.abs(p.x - o.x) < o.r && p.y < o.y - o.r * .3 && p.y > o.y - o.r - Hc * K3 - (o.k === 'plant' ? 34 : 6); }
   const H3 = OBH[o.k] * K3;
   return p.x + PR * .5 > o.x && p.x - PR * .5 < o.x + o.w && p.y < o.y + 4 && p.y + PR * .6 > o.y - H3;
 }
@@ -1170,7 +1245,7 @@ function drawObs3D(o, ghost) {
   ctx.save(); if (ghost) ctx.globalAlpha = .5;
   if (o.c) { drawRound3D(o); ctx.restore(); return; }
   const { x, y, w, h } = o, H3 = OBH[o.k] * K3, main = obsMain(o), fy = y + h - H3;
-  if (o.k === 'table') {             // 식탁: 다리 + 상판 두께
+  if (o.k === 'table' || o.k === 'chair') {             // 식탁·의자: 다리 + 상판 두께
     for (const lx of [x + 10, x + w - 26]) {
       const g = ctx.createLinearGradient(lx, 0, lx + 16, 0); g.addColorStop(0, shade(main, -.12)); g.addColorStop(1, shade(main, -.45));
       rr(lx, fy, 16, H3, 4); fs(g, 3);
@@ -1186,6 +1261,17 @@ function drawObs3D(o, ghost) {
     if (o.k === 'box' && w >= h) { ctx.fillStyle = 'rgba(240,210,154,.9)'; ctx.fillRect(x + w / 2 - 8, fy, 16, H3 - 3); }
     if (o.k === 'sofa' || o.k === 'bed') { ctx.fillStyle = OUT; for (const fx of [x + 10, x + w - 22]) { rr(fx, y + h - 8, 12, 10, 3); ctx.fill(); } }
     if (o.k === 'blocks') { ctx.font = `${Math.min(H3, w) * .5}px Jua, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = 'rgba(255,255,255,.75)'; ctx.fillText('★', x + w / 2, fy + H3 / 2 + 2); }
+    if (o.k === 'fridge') { ctx.strokeStyle = 'rgba(60,70,80,.35)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x + 6, fy + H3 * .38); ctx.lineTo(x + w - 6, fy + H3 * .38); ctx.stroke();
+      for (const yy of [fy + H3 * .12, fy + H3 * .5]) { rr(x + w - 22, yy, 9, H3 * .22, 4); fs('#b8c2cc', 2.5); } }
+    if (o.k === 'counter') { ctx.strokeStyle = 'rgba(80,60,40,.35)'; ctx.lineWidth = 3; ctx.beginPath(); const n = Math.max(2, Math.round(w / 95));
+      for (let i = 1; i < n; i++) { ctx.moveTo(x + w * i / n, fy + 4); ctx.lineTo(x + w * i / n, y + h - 4); } ctx.stroke();
+      ctx.fillStyle = '#8a6a4a'; for (let i = 0; i < n; i++) { rr(x + w * (i + .5) / n - 10, fy + 10, 20, 6, 3); ctx.fill(); } }
+    if (o.k === 'stove') { rr(x + 14, fy + 10, w - 28, H3 - 18, 8); fs('#3b3f46', 3); ctx.fillStyle = 'rgba(255,160,80,.35)'; rr(x + 20, fy + 16, w - 40, H3 - 30, 6); ctx.fill(); }
+    if (o.k === 'shed') { rr(x + w / 2 - 26, fy + 8, 52, H3 - 8, 8); fs('#7a4f2e', 3); circ(x + w / 2 + 14, fy + H3 * .55, 3.5); ctx.fillStyle = '#f2c94c'; ctx.fill();
+      ctx.strokeStyle = 'rgba(90,50,25,.35)'; ctx.lineWidth = 2; ctx.beginPath(); for (let i = x + 18; i < x + w - 8; i += 18) { if (Math.abs(i - x - w / 2) < 32) continue; ctx.moveTo(i, fy + 4); ctx.lineTo(i, y + h - 4); } ctx.stroke(); }
+    if (o.k === 'crate') { ctx.strokeStyle = 'rgba(90,55,25,.45)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x + 6, fy + H3 * .5); ctx.lineTo(x + w - 6, fy + H3 * .5); ctx.moveTo(x + 8, fy + 4); ctx.lineTo(x + w - 8, y + h - 4); ctx.stroke(); }
+    if (o.k === 'hedge') { ctx.fillStyle = 'rgba(160,220,120,.5)'; const R2 = rng(o.v * 1e6 | 0); for (let i = 0; i < w / 14; i++) { circ(x + 8 + R2() * (w - 16), fy + 8 + R2() * (H3 - 14), 5 + R2() * 4); ctx.fill(); } }
+    if (o.k === 'cereal') { ctx.font = `${Math.min(H3, w) * .42}px Jua, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.fillText('해씨', x + w / 2, fy + H3 / 2); }
     ctx.strokeStyle = 'rgba(255,255,255,.22)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x + 12, fy + 5); ctx.lineTo(x + w - 12, fy + 5); ctx.stroke();
   }
   ctx.translate(0, -H3);
@@ -1210,6 +1296,35 @@ function drawRound3D(o) {
       ctx.beginPath(); ctx.ellipse(x + Math.cos(a) * r * .5, cy + Math.sin(a) * r * .38, r * .52, r * .24, a, 0, 7); fs(lg, 2.5);
     }
     circ(x, cy, r * .2); fs('#5fb85a', 2.5);
+    return;
+  }
+  if (o.k === 'pot' || o.k === 'can' || o.k === 'stump') {     // 원통: 냄비 / 음료 캔 / 그루터기
+    const PH = OBH[o.k] * K3, side = o.k === 'pot' ? ['#d5dbe1', '#8b96a1'] : o.k === 'can' ? [['#ff7a6b', '#6fb7ff', '#7fdc8a'][v * 3 | 0], '#555'] : ['#b07a4a', '#6b4425'];
+    const g = ctx.createLinearGradient(x - r, 0, x + r, 0); g.addColorStop(0, shade(side[0], .15)); g.addColorStop(.5, side[0]); g.addColorStop(1, shade(side[0], -.35));
+    ctx.beginPath(); ctx.moveTo(x - r, y - PH); ctx.lineTo(x - r, y); ctx.ellipse(x, y, r, r * .5, 0, Math.PI, 0, true); ctx.lineTo(x + r, y - PH); ctx.closePath(); fs(g, 4);
+    if (o.k === 'can') { ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.fillRect(x - r + 3, y - PH * .6, r * 2 - 6, 8); }
+    if (o.k === 'pot') for (const sx of [-1, 1]) { rr(x + sx * (r + 2) - 8, y - PH * .75, 16, 9, 4); fs('#3b3f46', 2.5); }
+    const ty = y - PH;
+    if (o.k === 'stump') {
+      ctx.beginPath(); ctx.ellipse(x, ty, r, r * .5, 0, 0, 7); fs('#e9c48e', 4);
+      ctx.strokeStyle = 'rgba(140,90,50,.6)'; ctx.lineWidth = 2;
+      for (let i = 1; i < 4; i++) { ctx.beginPath(); ctx.ellipse(x, ty, r * i / 4, r * i / 8, 0, 0, 7); ctx.stroke(); }
+    } else if (o.k === 'pot') {
+      ctx.beginPath(); ctx.ellipse(x, ty, r, r * .5, 0, 0, 7); fs('#e8edf1', 4);
+      ctx.beginPath(); ctx.ellipse(x, ty, r * .82, r * .4, 0, 0, 7); fs(v < .5 ? '#f2a33a' : '#e46b5d', 2.5);     // 수프
+      ctx.fillStyle = 'rgba(255,255,255,.55)'; for (let i = 0; i < 3; i++) { circ(x + (i - 1) * r * .35, ty - 2, 4); ctx.fill(); }
+    } else {
+      ctx.beginPath(); ctx.ellipse(x, ty, r, r * .5, 0, 0, 7); fs('#cfd6dc', 3.5);
+      ctx.beginPath(); ctx.ellipse(x + r * .2, ty, r * .35, r * .16, 0, 0, 7); fs('#8b96a1', 2);
+    }
+    return;
+  }
+  if (o.k === 'rock') {                  // 돌: 납작한 돔
+    const g = ctx.createRadialGradient(x - r * .35, y - r * .55, r * .1, x, y - r * .2, r * 1.1);
+    g.addColorStop(0, '#d9dde0'); g.addColorStop(.6, '#a3aab0'); g.addColorStop(1, '#6f777e');
+    ctx.beginPath(); ctx.ellipse(x, y - r * .2, r, r * .78, 0, 0, 7); fs(g, 4);
+    ctx.fillStyle = 'rgba(120,180,90,.7)'; ctx.beginPath(); ctx.ellipse(x + r * .3, y - r * .55, r * .3, r * .14, .3, 0, 7); ctx.fill();   // 이끼
+    ctx.globalAlpha *= .6; ctx.beginPath(); ctx.ellipse(x - r * .35, y - r * .6, r * .2, r * .1, -.5, 0, 7); ctx.fillStyle = '#fff'; ctx.fill();
     return;
   }
   // 털실: 공 모양 (그라데이션 + 하이라이트)
@@ -1295,6 +1410,77 @@ function drawObsTop(o) {
     case 'tissue':
       rr(x, y, w, h, 12); fs('#9fd3e8'); ctx.beginPath(); ctx.ellipse(x + w / 2, y + h / 2, w * .3, h * .2, hor ? 0 : Math.PI / 2, 0, 7); fs('#5d8fa3', 2.5);
       for (const [a, b] of [[-8, -4], [6, -6], [0, 6]]) { circ(x + w / 2 + a, y + h / 2 + b, 11); fs('#ffffff', 2.5); } break;
+    case 'fridge': {
+      const col = obsMain(o);
+      rr(x, y, w, h, 12); fs(col);
+      ctx.fillStyle = 'rgba(255,255,255,.5)'; rr(x + 8, y + 8, w - 16, h * .25, 8); ctx.fill();
+      const mag = ['#e46b5d', '#f2c94c', '#6fcf97', '#6c9bd2'];
+      for (let i = 0; i < 4; i++) { circ(x + 22 + (i % 2) * (w - 44), y + h * .45 + (i >> 1) * h * .28, 8); fs(mag[(i + (v * 4 | 0)) % 4], 2.5); }
+      rr(x + w * .3, y + h * .5, w * .4, h * .3, 4); fs('#fffbe8', 2.5);           // 붙여 둔 메모
+      break;
+    }
+    case 'counter': {
+      rr(x, y, w, h, 10); fs('#efe6d6');
+      ctx.strokeStyle = 'rgba(160,140,120,.35)'; ctx.lineWidth = 2; ctx.beginPath();
+      for (let i = 0; i < 4; i++) { ctx.moveTo(x + w * (.1 + i * .22), y + 6); ctx.quadraticCurveTo(x + w * (.2 + i * .22), y + h * .5, x + w * (.14 + i * .22), y + h - 6); }
+      ctx.stroke();
+      const L = hor ? w : h, S = hor ? h : w;
+      const at = (p, q, pw, qh) => hor ? rr(x + p, y + q, pw, qh, 8) : rr(x + q, y + p, qh, pw, 8);
+      at(L * .12, S * .18, L * .3, S * .64); fs('#b8c2cc', 3); at(L * .16, S * .26, L * .22, S * .48); fs('#8fa3b3', 2.5);   // 싱크대
+      at(L * .58, S * .2, L * .26, S * .6); fs('#d9a46e', 3);                                                                     // 도마
+      const cx = hor ? x + L * .71 : x + S / 2, cy = hor ? y + S / 2 : y + L * .71;
+      for (let i = 0; i < 3; i++) { circ(cx + (i - 1) * 13 * (hor ? 1 : 0), cy + (i - 1) * 13 * (hor ? 0 : 1), 6); fs('#f2913a', 2); }    // 당근 조각
+      break;
+    }
+    case 'stove':
+      rr(x, y, w, h, 10); fs('#dfe3e8');
+      for (let i = 0; i < 4; i++) {
+        const bx = x + w * (.28 + (i % 2) * .44), by = y + h * (.3 + (i >> 1) * .42), br = Math.min(w, h) * .16;
+        circ(bx, by, br); fs('#3b3f46', 3); circ(bx, by, br * .6); ctx.lineWidth = 3; ctx.strokeStyle = (i + (v * 4 | 0)) % 3 ? '#6b7079' : '#ff7a45'; ctx.stroke();
+      }
+      break;
+    case 'chair': rr(x, y, w, h, 10); fs('#c08a56'); rr(x + 8, y + 8, w - 16, h - 16, 8); fs('#e46b5d', 2.5);
+      rr(x + 4, y + 2, w - 8, 12, 5); fs('#8a5a3b', 2.5); break;
+    case 'cereal': {
+      const col = obsMain(o);
+      rr(x, y, w, h, 6); fs(col); rr(x + 6, y + 6, w - 12, h - 12, 4); fs('#fff3d6', 2.5);
+      ctx.fillStyle = '#d9a04a'; const R2 = rng(v * 1e6 | 0);
+      for (let i = 0; i < 9; i++) { circ(x + 12 + R2() * (w - 24), y + 12 + R2() * (h - 24), 4); ctx.fill(); }
+      break;
+    }
+    case 'shed': {                        // 지붕
+      rr(x, y, w, h, 10); fs('#c0583f');
+      ctx.strokeStyle = 'rgba(90,30,20,.4)'; ctx.lineWidth = 3; ctx.beginPath();
+      for (let yy = y + 18; yy < y + h - 6; yy += 20) { ctx.moveTo(x + 6, yy); ctx.lineTo(x + w - 6, yy); }
+      ctx.stroke();
+      ctx.lineWidth = 7; ctx.strokeStyle = '#8f3a28'; ctx.beginPath(); ctx.moveTo(x + 8, y + h / 2); ctx.lineTo(x + w - 8, y + h / 2); ctx.stroke();
+      break;
+    }
+    case 'hedge': {
+      rr(x, y, w, h, Math.min(w, h) / 2); fs('#5fae4f');
+      const R2 = rng(v * 1e6 | 0);
+      for (let i = 0; i < (w * h) / 900; i++) { circ(x + 10 + R2() * (w - 20), y + 10 + R2() * (h - 20), 9 + R2() * 7); ctx.fillStyle = R2() < .5 ? '#73c96b' : '#4f9a42'; ctx.fill(); }
+      for (let i = 0; i < 4; i++) { circ(x + 16 + R2() * (w - 32), y + 12 + R2() * (h - 24), 4); ctx.fillStyle = '#f29bb0'; ctx.fill(); }
+      break;
+    }
+    case 'flowerbed': {
+      rr(x, y, w, h, 12); fs('#b07a4a'); rr(x + 8, y + 8, w - 16, h - 16, 8); fs('#6b4a2f', 2.5);
+      const R2 = rng(v * 1e6 | 0), cols = ['#f29bb0', '#ffe14d', '#ffffff', '#b48ad8', '#ff8a5c'];
+      for (let i = 0; i < (w * h) / 700; i++) {
+        const fx = x + 18 + R2() * (w - 36), fy2 = y + 18 + R2() * (h - 36), c = cols[R2() * cols.length | 0];
+        ctx.fillStyle = '#4c9a48'; circ(fx + 4, fy2 + 6, 5); ctx.fill();
+        ctx.fillStyle = c; for (let p = 0; p < 5; p++) { const a = p / 5 * 7; circ(fx + Math.cos(a) * 5, fy2 + Math.sin(a) * 5, 4); ctx.fill(); }
+        circ(fx, fy2, 3); ctx.fillStyle = '#f2a33a'; ctx.fill();
+      }
+      break;
+    }
+    case 'crate':
+      rr(x, y, w, h, 6); fs('#c99a5e');
+      ctx.strokeStyle = 'rgba(90,55,25,.45)'; ctx.lineWidth = 3; ctx.beginPath();
+      for (let i = 1; i < 4; i++) { ctx.moveTo(x + 4, y + h * i / 4); ctx.lineTo(x + w - 4, y + h * i / 4); }
+      ctx.stroke();
+      circ(x + w * .35, y + h * .4, 10); fs('#e46b5d', 2.5); circ(x + w * .62, y + h * .58, 10); fs('#8cc084', 2.5);    // 토마토·사과
+      break;
     case 'books': {
       const cols = ['#e46b5d', '#6c9bd2', '#f2c94c'];
       for (let i = 0; i < 3; i++) { ctx.save(); ctx.translate(x + w / 2, y + h / 2); ctx.rotate((i - 1) * .12 + v * .2); rr(-w / 2 + i * 4, -h / 2 + i * 4, w - 12, h - 12, 6); fs(cols[i], 3);
@@ -1447,6 +1633,15 @@ function drawPlayer(p, now, falling) {
     s: sc, flash: p.flash, walk, hop: falling ? 0 : Math.abs(Math.sin(walk)) * 3, noShadow: falling, weapon: p.cur < 2 ? p.slots[p.cur] : null,
     punch: pt ? clamp(1 - (now - pt) / 180, 0, 1) : 0, recoil: rc ? clamp(1 - (now - rc) / 100, 0, 1) : 0, heal: p.heal > 0,
   });
+  if (!falling && V.slow && V.slow.length && inSlow(p.x, p.y, V.slow)) {      // 물/우유에 잠긴 발 + 물결
+    const water = V.map === 'garden';
+    ctx.save(); ctx.globalAlpha *= water ? .8 : .9;
+    ctx.beginPath(); ctx.ellipse(p.x, p.y + 12, 26, 10, 0, 0, 7); ctx.fillStyle = water ? '#5aaee0' : '#fbfdff'; ctx.fill();
+    const t = (now / 600 + p.id * .3) % 1;
+    ctx.globalAlpha = (1 - t) * .8; ctx.lineWidth = 2.5; ctx.strokeStyle = '#fff';
+    ctx.beginPath(); ctx.ellipse(p.x, p.y + 12, 26 + t * 16, 10 + t * 6, 0, 0, 7); ctx.stroke();
+    ctx.restore();
+  }
 }
 function drawTag(p) {
   const inf = V.info.get(p.id) || { name: '?', tm: -1 };
@@ -1461,7 +1656,60 @@ function drawTag(p) {
   rr(p.x - 22, p.y - 35, 44 * clamp(p.hp / 100, 0, 1), 7, 3.5); ctx.fillStyle = p.down ? '#ff4d6d' : p.hp > 60 ? '#7ed957' : p.hp > 30 ? '#ffd25e' : '#ff6b6b'; ctx.fill();
   rr(p.x - 20, p.y - 34, 40 * clamp(p.hp / 100, 0, 1), 2.5, 1.2); ctx.fillStyle = 'rgba(255,255,255,.45)'; ctx.fill();
 }
+function drawSlow(s, now) {          // 느려지는 바닥: 엎질러진 우유 / 연못
+  ctx.save();
+  if (s.k === 'milk') {
+    const R2 = rng(s.v * 1e6 | 0), blobs = [[0, 0, 1]];
+    for (let i = 0; i < 4; i++) { const a = R2() * 7; blobs.push([Math.cos(a) * s.r * .55, Math.sin(a) * s.r * .45, .45 + R2() * .25]); }
+    ctx.fillStyle = 'rgba(80,90,100,.18)';
+    for (const [dx, dy, k] of blobs) { ctx.beginPath(); ctx.ellipse(s.x + dx + 3, s.y + dy + 4, s.r * k * .8, s.r * k * .6, 0, 0, 7); ctx.fill(); }
+    ctx.fillStyle = '#fbfdff';
+    for (const [dx, dy, k] of blobs) { ctx.beginPath(); ctx.ellipse(s.x + dx, s.y + dy, s.r * k * .8, s.r * k * .6, 0, 0, 7); ctx.fill(); }
+    ctx.fillStyle = 'rgba(255,255,255,.9)'; ctx.beginPath(); ctx.ellipse(s.x - s.r * .25, s.y - s.r * .2, s.r * .25, s.r * .09, -.3, 0, 7); ctx.fill();
+    ctx.strokeStyle = 'rgba(160,185,205,.7)'; ctx.lineWidth = 3;
+    for (const [dx, dy, k] of blobs) { ctx.beginPath(); ctx.ellipse(s.x + dx, s.y + dy, s.r * k * .8, s.r * k * .6, 0, .2, 2.6); ctx.stroke(); }
+  } else {
+    ctx.beginPath(); ctx.ellipse(s.x, s.y, s.r + 14, s.r * .82 + 12, 0, 0, 7); ctx.fillStyle = '#b8a07a'; ctx.fill();     // 물가 흙
+    ctx.lineWidth = 4; ctx.strokeStyle = OUT; ctx.stroke();
+    const g = ctx.createRadialGradient(s.x - s.r * .3, s.y - s.r * .3, s.r * .1, s.x, s.y, s.r);
+    g.addColorStop(0, '#8fd6f5'); g.addColorStop(1, '#3f8fc4');
+    ctx.beginPath(); ctx.ellipse(s.x, s.y, s.r, s.r * .82, 0, 0, 7); ctx.fillStyle = g; ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = 3;
+    for (let i = 0; i < 2; i++) { const t = ((now / 1800 + i * .5 + s.v) % 1); ctx.globalAlpha = 1 - t; ctx.beginPath(); ctx.ellipse(s.x + s.r * .2, s.y + s.r * .1, s.r * .5 * t + 10, s.r * .35 * t + 7, 0, 0, 7); ctx.stroke(); }
+    ctx.globalAlpha = 1;
+    const R2 = rng(s.v * 1e6 | 0);
+    for (let i = 0; i < 4; i++) {          // 연잎
+      const a = R2() * 7, d = s.r * (.3 + R2() * .45), lx = s.x + Math.cos(a) * d, ly = s.y + Math.sin(a) * d * .8, lr = 16 + R2() * 10;
+      ctx.beginPath(); ctx.moveTo(lx, ly); ctx.arc(lx, ly, lr, a + .4, a + Math.PI * 2 - .1); ctx.closePath(); fs('#6fbf5a', 3);
+      if (i === 0) { circ(lx + 4, ly - 4, 6); fs('#f29bb0', 2.5); }
+    }
+  }
+  ctx.restore();
+}
 function drawRoomEdge() {             // 위쪽 벽면(벽지 + 걸레받이) — 방이 입체로 보이게
+  if (V.map === 'garden') {             // 정원: 나무 울타리
+    const sg = ctx.createLinearGradient(0, -130, 0, 0); sg.addColorStop(0, '#bfe6ff'); sg.addColorStop(1, '#e8f6ff');
+    ctx.fillStyle = sg; ctx.fillRect(-24, -130, MAP + 48, 130);
+    for (let x = -10; x < MAP + 20; x += 46) { ctx.beginPath(); ctx.moveTo(x, -6); ctx.lineTo(x, -96); ctx.lineTo(x + 17, -112); ctx.lineTo(x + 34, -96); ctx.lineTo(x + 34, -6); ctx.closePath(); fs('#f4e9d8', 3); }
+    ctx.fillStyle = '#d8c3a2'; ctx.fillRect(-24, -84, MAP + 48, 14); ctx.fillRect(-24, -40, MAP + 48, 14);
+    const g2 = ctx.createLinearGradient(0, 0, 0, 40); g2.addColorStop(0, 'rgba(30,60,20,.3)'); g2.addColorStop(1, 'rgba(30,60,20,0)');
+    ctx.fillStyle = g2; ctx.fillRect(0, 0, MAP, 40);
+    ctx.lineWidth = 16; ctx.strokeStyle = TH.border; ctx.strokeRect(-8, -8, MAP + 16, MAP + 16);
+    return;
+  }
+  if (V.map === 'kitchen') {            // 부엌: 타일 벽 + 걸레받이
+    ctx.fillStyle = '#f7f9fb'; ctx.fillRect(-24, -120, MAP + 48, 120);
+    ctx.strokeStyle = 'rgba(120,150,170,.4)'; ctx.lineWidth = 2; ctx.beginPath();
+    for (let y = -120; y < -20; y += 25) { ctx.moveTo(-24, y); ctx.lineTo(MAP + 24, y); }
+    for (let x = 0; x < MAP; x += 25) { ctx.moveTo(x, -120); ctx.lineTo(x, -20); }
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(108,155,210,.5)'; for (let x = 0; x < MAP; x += 100) ctx.fillRect(x, -70, 25, 25);
+    ctx.fillStyle = '#7d8a96'; ctx.fillRect(-24, -20, MAP + 48, 20);
+    const g2 = ctx.createLinearGradient(0, 0, 0, 40); g2.addColorStop(0, 'rgba(40,50,60,.25)'); g2.addColorStop(1, 'rgba(40,50,60,0)');
+    ctx.fillStyle = g2; ctx.fillRect(0, 0, MAP, 40);
+    ctx.lineWidth = 16; ctx.strokeStyle = TH.border; ctx.strokeRect(-8, -8, MAP + 16, MAP + 16);
+    return;
+  }
   const g = ctx.createLinearGradient(0, -120, 0, 0); g.addColorStop(0, '#f8e8cc'); g.addColorStop(1, '#e6c79a');
   ctx.fillStyle = g; ctx.fillRect(-24, -120, MAP + 48, 120);
   ctx.fillStyle = 'rgba(255,255,255,.28)'; for (let x = 0; x < MAP; x += 64) ctx.fillRect(x, -120, 26, 102);
@@ -1539,15 +1787,22 @@ function render() {
   ctx.translate(W / 2 + sx, H / 2 + sy); ctx.scale(Z, Z); ctx.translate(-V.camX, -V.camY);
   const vx0 = V.camX - W / 2 / Z - 60, vy0 = V.camY - H / 2 / Z - 60, vx1 = V.camX + W / 2 / Z + 60, vy1 = V.camY + H / 2 / Z + 60;
   const vis = (x, y, r) => x + r > vx0 && x - r < vx1 && y + r > vy0 && y - r < vy1;
-  ctx.fillStyle = '#5a4232'; ctx.fillRect(vx0, vy0, vx1 - vx0, vy1 - vy0);
+  ctx.fillStyle = TH.bg; ctx.fillRect(vx0, vy0, vx1 - vx0, vy1 - vy0);
   ctx.fillStyle = floorPat; ctx.fillRect(0, 0, MAP, MAP);
   if (vy0 < 40) drawRoomEdge();
   if (vy1 > MAP) {                     // 아래쪽: 바닥판 두께(앞면)
-    const g = ctx.createLinearGradient(0, MAP, 0, MAP + 70); g.addColorStop(0, '#b98552'); g.addColorStop(1, '#6e4a2f');
+    const g = ctx.createLinearGradient(0, MAP, 0, MAP + 70); g.addColorStop(0, TH.slab[0]); g.addColorStop(1, TH.slab[1]);
     ctx.fillStyle = g; ctx.fillRect(-8, MAP + 8, MAP + 16, 70);
     ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.fillRect(-8, MAP + 8, MAP + 16, 4);
   }
   for (const r of V.rugs) if (vis(r.x, r.y, r.r)) drawRug(r);
+  for (const s of V.slow) if (vis(s.x, s.y, s.r + 20)) drawSlow(s, now);
+  // 내가 우유/연못에 들어가면 한 번 알려 줘요
+  if (me && me.alive && me.st === 2) {
+    const s = inSlow(me.x, me.y, V.slow);
+    if (s && !V.inSlow && MAPS[V.map].slow) { V.msg = MAPS[V.map].slow.msg; V.msgT = 1.8; }
+    V.inSlow = s;
+  }
   // 뒤 → 앞 순서: 그림자 → 아이템 → 총알 → 햄스터 → 가구(앞면+윗면) → 가려진 햄스터 실루엣 → 이름표
   const visObs = V.obs.filter(o => o.c ? vis(o.x, o.y - 40, o.r + 90) : (o.x + o.w + 90 > vx0 && o.x - 10 < vx1 && o.y + o.h + 90 > vy0 && o.y - 100 < vy1));
   for (const o of visObs) drawObsShadow(o);
@@ -1638,8 +1893,10 @@ function drawHUD(me, ps, t, now, dt) {
   // 미니맵
   const S = TOUCH.on ? 120 : 190, mx = W - S - 14, my = 14, k = S / MAP;
   rr(mx, my + 5, S, S, 14); ctx.fillStyle = 'rgba(30,18,10,.5)'; ctx.fill();
-  ctx.save(); rr(mx, my, S, S, 14); ctx.fillStyle = '#e9c896'; ctx.fill(); ctx.clip();
-  ctx.fillStyle = '#a77b55';
+  ctx.save(); rr(mx, my, S, S, 14); ctx.fillStyle = TH.mm; ctx.fill(); ctx.clip();
+  ctx.fillStyle = V.map === 'garden' ? '#4f9fd6' : '#ffffff';
+  for (const s of V.slow) { ctx.beginPath(); ctx.ellipse(mx + s.x * k, my + s.y * k, s.r * k, s.r * k * .82, 0, 0, 7); ctx.fill(); }
+  ctx.fillStyle = TH.mmo;
   for (const o of V.obs) { if (o.c) { circ(mx + o.x * k, my + o.y * k, o.r * k); ctx.fill(); } else ctx.fillRect(mx + o.x * k, my + o.y * k, o.w * k, o.h * k); }
   ctx.beginPath(); ctx.rect(mx, my, S, S); ctx.moveTo(mx + (z[0] + z[2]) * k, my + z[1] * k); ctx.arc(mx + z[0] * k, my + z[1] * k, Math.max(0, z[2] * k), 0, Math.PI * 2, true);
   ctx.fillStyle = 'rgba(95,60,150,.45)'; ctx.fill('evenodd');
@@ -1888,7 +2145,7 @@ let myName = lsGet('hr_name', '햄찌' + (Math.random() * 900 + 100 | 0)), myCol
 function send(conn, msg) { try { if (conn && conn.open) conn.send(msg); } catch (e) {} }
 
 function startSolo() {
-  NET.mode = 'solo'; NET.ts = +$('soloMode').value || 1; NET.nt = 2;
+  NET.mode = 'solo'; NET.ts = +$('soloMode').value || 1; NET.nt = 2; NET.map = $('mapSel').value;
   NET.lobby = [{ pid: 0, name: myName, color: myColor, team: 0 }];
   startMatch(16);
 }
@@ -1912,7 +2169,7 @@ function moveTeam(pid) {
   broadcastLobby();
 }
 function syncModeCtl() {
-  $('modeIn').value = NET.ts;
+  $('modeIn').value = NET.ts; $('mapIn').value = NET.map || 'random';
   $('teamsBox').style.display = NET.ts > 1 ? '' : 'none';
   $('totalRow').style.display = NET.ts > 1 ? 'none' : '';
   if (NET.ts > 1) {
@@ -1926,9 +2183,10 @@ function syncModeCtl() {
 function startMatch(total) {
   const seed = (Math.random() * 2147483647) | 0;
   fixTeams();
-  G = new Game({ seed, humans: NET.lobby.map(l => ({ id: l.pid, name: l.name, color: l.color, team: l.team })), total: Math.max(total, NET.lobby.length), ts: NET.ts, nt: NET.nt });
+  const map = MAPS[NET.map] ? NET.map : MAP_IDS[Math.random() * MAP_IDS.length | 0];     // 'random' → 아무 맵
+  G = new Game({ seed, map, humans: NET.lobby.map(l => ({ id: l.pid, name: l.name, color: l.color, team: l.team })), total: Math.max(total, NET.lobby.length), ts: NET.ts, nt: NET.nt });
   G.ev = [];
-  const base = { t: 'start', seed, info: G.players.map(p => [p.id, p.name, p.color, p.bot ? 1 : 0, p.tm]), ts: G.ts, nt: G.ts > 1 ? G.aliveTeams() : 0,
+  const base = { t: 'start', seed, map, info: G.players.map(p => [p.id, p.name, p.color, p.bot ? 1 : 0, p.tm]), ts: G.ts, nt: G.ts > 1 ? G.aliveTeams() : 0,
                  items: [...G.items.values()].map(it => [it.id, it.type, Math.round(it.x), Math.round(it.y)]), plane: G.plane, total: G.players.length };
   for (const c of NET.conns) if (c.pid != null) send(c.conn, Object.assign({}, base, { you: c.pid }));
   beginView(Object.assign({}, base, { you: 0 }));
@@ -2020,7 +2278,7 @@ function noPeer() { if (typeof Peer === 'undefined') { toast('온라인 기능�
 async function hostCreate(fixedCode) {
   if (noPeer()) return;
   NET.mode = 'host'; NET.conns = []; NET.nextPid = 1; NET.lobby = [{ pid: 0, name: myName, color: myColor, team: 0 }];
-  NET.ts = +$('soloMode').value || 1; NET.nt = 2;
+  NET.ts = +$('soloMode').value || 1; NET.nt = 2; NET.map = $('mapSel').value;
   const code = fixedCode || genCode(); toast('방을 만드는 중...');
   const opts = await peerOptions();
   if (NET.mode !== 'host') return;
@@ -2068,7 +2326,7 @@ function hostDrop(c) {
 }
 function broadcastLobby() {
   fixTeams();
-  const msg = { t: 'lobby', code: NET.code, players: NET.lobby, total: NET.ts > 1 ? NET.ts * NET.nt : +$('totalIn').value, ts: NET.ts, nt: NET.nt, inGame: !!(G && V.on) };
+  const msg = { t: 'lobby', code: NET.code, players: NET.lobby, total: NET.ts > 1 ? NET.ts * NET.nt : +$('totalIn').value, ts: NET.ts, nt: NET.nt, map: NET.map, inGame: !!(G && V.on) };
   for (const c of NET.conns) if (c.pid != null) send(c.conn, msg);
   if (NET.mode === 'host' && !V.on) renderLobby(msg);
 }
@@ -2157,7 +2415,7 @@ function renderLobby(msg) {
   const bots = Math.max(0, (msg.total || 16) - msg.players.length);
   $('hostCtl').style.display = host ? '' : 'none';
   if (host) syncModeCtl();
-  const modeTxt = ts > 1 ? `👥 ${ts}:${ts} 팀전 · ${msg.nt}팀` : '🐹 개인전';
+  const modeTxt = (ts > 1 ? `👥 ${ts}:${ts} 팀전 · ${msg.nt}팀` : '🐹 개인전') + ' · ' + (MAPS[msg.map] ? MAPS[msg.map].n : '🎲 랜덤 맵');
   const tip = ts > 1 && !msg.inGame ? ' · 이름을 누르면 팀을 바꿔요' : '';
   $('lobbyMsg').textContent = host ? `${modeTxt} · ${msg.players.length}명 접속 · 빈 자리 ${bots}개는 봇이 채워요 🤖${tip} · 🛰️ 중계 서버 ${NET.relay ? (NET.forceRelay ? '전용 (테스트 모드)' : '사용 중') : '없음'}`
     : msg.inGame ? '지금 게임이 진행 중이에요. 다음 판부터 함께해요!' : `${modeTxt} · 호스트가 시작하길 기다리는 중... (봇 ${bots}마리 참가 예정)${tip}`;
@@ -2239,6 +2497,11 @@ $('totalIn').oninput = () => { $('totalLbl').textContent = $('totalIn').value; b
 $('modeIn').onchange = () => { NET.ts = +$('modeIn').value; NET.nt = 2; $('soloMode').value = NET.ts; lsSet('hr_mode', NET.ts); broadcastLobby(); };
 $('teamsIn').onchange = () => { NET.nt = +$('teamsIn').value; broadcastLobby(); };
 $('soloMode').value = lsGet('hr_mode', '1');
+for (const s of document.querySelectorAll('.mapSel'))
+  s.innerHTML = '<option value="random">🎲 랜덤</option>' + MAP_IDS.map(id => `<option value="${id}">${MAPS[id].n}</option>`).join('');
+$('mapSel').value = MAPS[lsGet('hr_map', 'random')] ? lsGet('hr_map', 'random') : 'random';
+$('mapSel').onchange = () => lsSet('hr_map', $('mapSel').value);
+$('mapIn').onchange = () => { NET.map = $('mapIn').value; $('mapSel').value = NET.map; lsSet('hr_map', NET.map); broadcastLobby(); };
 $('soloMode').onchange = () => lsSet('hr_mode', $('soloMode').value);
 $('bLeave').onclick = leaveToMenu;
 $('bMusic').onclick = toggleMusic; updMusicBtn();
@@ -2267,12 +2530,14 @@ $('bTurnTest').onclick = async () => {
 function runSelfTest() {
   let out;
   try {
-    const tmm = location.hash.match(/team(\d)/);
+    const tmm = location.hash.match(/team(\d)/), mm = location.hash.match(/map([a-z]+)/);
+    NET.map = mm ? mm[1] : 'room';
     NET.mode = 'solo'; NET.ts = tmm ? +tmm[1] : 1; NET.nt = +((location.hash.match(/x(\d+)/) || [])[1] || 2); NET.lobby = [{ pid: 0, name: '테스트', color: 0, team: 0 }];
     startMatch(16); clearInterval(hostTimer);
     let downs = 0, revives = 0, ffBad = 0;
     const me = G.byId.get(0); me.bot = true; me.ai = G.newAi();
     let frames = 0, maxEv = 0; const killLog = [];
+    if (location.hash.startsWith('#shot')) { const d0 = G.damage.bind(G); G.damage = (q, ...a) => q.id === 0 ? 0 : d0(q, ...a); }   // 스크린샷용: 테스트 햄스터는 무적
     if (location.hash.startsWith('#shottouch')) { TOUCH.on = true; me.bot = false; }
     const shotAt = (location.hash.match(/@(\d+)/) || [])[1];
     const limit = location.hash.startsWith('#shot') ? 60 * (shotAt ? +shotAt : 45) : 60 * 600;
