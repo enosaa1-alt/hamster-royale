@@ -188,12 +188,17 @@ const WEAP = {
   smg:     { n: '콩알 기관총',     dmg: 8,  rate: .1,   mag: 30, rl: 1.8, spd: 1000, spr: .14,  pel: 1, life: .65, len: 28, b: 'pea',  rank: 3 },
   shotgun: { n: '고무줄 샷건',     dmg: 10, rate: .85,  mag: 5,  rl: 2.2, spd: 820,  spr: .42,  pel: 7, life: .45, len: 30, b: 'band', rank: 3 },
   sniper:  { n: '이쑤시개 저격총', dmg: 62, rate: 1.5,  mag: 4,  rl: 2.6, spd: 2000, spr: .006, pel: 1, life: .9,  len: 44, b: 'pick', rank: 4 },
+  // ex: 터지는 반경 / exd: 폭발 피해, slow: 맞으면 느려지는 시간(초), bounce: 벽에 튕기는 횟수
+  acorn:   { n: '도토리 대포',     dmg: 12, rate: 1.5,  mag: 3,  rl: 3.0, spd: 560,  spr: .03,  pel: 1, life: 1.0, len: 34, b: 'acorn', rank: 4, ex: 95, exd: 38 },
+  bubble:  { n: '비눗방울 총',     dmg: 6,  rate: .2,   mag: 18, rl: 1.6, spd: 520,  spr: .12,  pel: 1, life: 1.1, len: 26, b: 'bubble', rank: 2, slow: 1.6 },
+  sling:   { n: '구슬 새총',       dmg: 22, rate: .55,  mag: 6,  rl: 1.6, spd: 900,  spr: .03,  pel: 1, life: .9,  len: 24, b: 'marble', rank: 3, bounce: 2 },
 };
 const FIST = { n: '앞발 펀치', dmg: 16, rate: .45, range: 50 };
-const LOOT = [['pistol', 14], ['smg', 9], ['shotgun', 9], ['sniper', 4], ['ammo', 26], ['carrot', 16], ['armor', 9], ['balloon', 12]];
+const LOOT = [['pistol', 14], ['smg', 9], ['shotgun', 9], ['sniper', 4], ['acorn', 3], ['bubble', 7], ['sling', 7],
+              ['ammo', 28], ['carrot', 16], ['armor', 9], ['balloon', 12]];
 const ITEM_NAME = { ammo: '해바라기씨 봉투', carrot: '당근', armor: '호두 갑옷', balloon: '물풍선' };
 const itemName = t => WEAP[t] ? WEAP[t].n : (ITEM_NAME[t] || t);
-const WICON = { pistol: '🌻', smg: '🟢', shotgun: '🪃', sniper: '🥢', fist: '🐾', balloon: '🎈', zone: '🧹' };
+const WICON = { pistol: '🌻', smg: '🟢', shotgun: '🪃', sniper: '🥢', acorn: '🌰', bubble: '🫧', sling: '🔵', fist: '🐾', balloon: '🎈', zone: '🧹' };
 // w: 대기 시간, s: 줄어드는 시간, f: 다음 반지름 비율, d: 구역 밖 초당 피해
 const ZONES = [{ w: 34, s: 24, f: .6, d: 3 }, { w: 22, s: 20, f: .55, d: 5 }, { w: 18, s: 16, f: .5, d: 8 },
                { w: 15, s: 14, f: .45, d: 12 }, { w: 12, s: 12, f: .4, d: 16 }, { w: 8, s: 16, f: 0, d: 25 }];
@@ -334,7 +339,7 @@ class Game {
   teamUp(tm) { return this.players.some(q => q.tm === tm && q.alive && !q.down); }   // 서 있는 팀원이 있는지
   aliveTeams() { return new Set(this.players.filter(p => p.alive).map(p => p.tm)).size; }
   addPlayer(id, name, color, bot, tm) {
-    const p = { id, name, color, bot, tm, down: false, rev: 0, downBy: null, downW: '', x: 0, y: 0, a: 0, hp: 100, ar: 0, slots: [null, null], mags: [0, 0], cur: 2, ammo: 0,
+    const p = { id, name, color, bot, tm, down: false, rev: 0, downBy: null, downW: '', slowT: 0, x: 0, y: 0, a: 0, hp: 100, ar: 0, slots: [null, null], mags: [0, 0], cur: 2, ammo: 0,
                 carrots: 0, balloons: 0, alive: true, kills: 0, st: 'plane', ft: 0, cd: 0, rl: 0, heal: 0, flash: 0, place: 0, zt: 0,
                 inp: { mx: 0, my: 0, a: 0, d: 0, fire: false, jump: false, pick: false, reload: false, heal: false, thr: false, slot: -1 },
                 ai: bot ? this.newAi() : null };
@@ -393,16 +398,35 @@ class Game {
       const b = this.bullets[i]; let dead = false;
       const steps = Math.max(1, Math.ceil(Math.hypot(b.vx, b.vy) * dt / 10));
       for (let s = 0; s < steps && !dead; s++) {
+        const px = b.x, py = b.y;
         b.x += b.vx * dt / steps; b.y += b.vy * dt / steps;
-        if (b.x < 0 || b.y < 0 || b.x > MAP || b.y > MAP || pointBlocked(b.x, b.y, this.obs)) {
-          dead = true; if (this.R() < .5) this.emit({ k: 'wall', x: Math.round(b.x), y: Math.round(b.y) }); break;
+        const wallAt = (x, y) => x < 0 || y < 0 || x > MAP || y > MAP || pointBlocked(x, y, this.obs);
+        if (wallAt(b.x, b.y)) {
+          if (b.bn > 0) {                  // 구슬: 벽에 튕기기
+            const hx = wallAt(b.x, py), hy = wallAt(px, b.y);
+            if (hx || !hy) b.vx = -b.vx;
+            if (hy || !hx) b.vy = -b.vy;
+            b.x = px; b.y = py; b.bn--;
+            this.emit({ k: 'bnc', x: Math.round(px), y: Math.round(py) });
+            continue;
+          }
+          dead = true;
+          if (b.ex) this.blast(px, py, b);
+          else if (this.R() < .5) this.emit({ k: 'wall', x: Math.round(b.x), y: Math.round(b.y) });
+          break;
         }
         for (const q of this.players) {
           if (q === b.o || !q.alive || q.st !== 'ground' || this.ally(q, b.o)) continue;   // 팀원은 총알이 통과
-          if ((q.x - b.x) ** 2 + (q.y - b.y) ** 2 < PR * PR) { this.damage(q, b.dmg, b.o, b.wk); dead = true; break; }
+          if ((q.x - b.x) ** 2 + (q.y - b.y) ** 2 < PR * PR) {
+            this.damage(q, b.dmg, b.o, b.wk);
+            if (b.slow && q.alive) { q.slowT = Math.max(q.slowT, b.slow); this.emit({ k: 'bub', x: Math.round(q.x), y: Math.round(q.y) }); }
+            if (b.ex) this.blast(b.x, b.y, b);
+            dead = true; break;
+          }
         }
       }
-      b.life -= dt; if (b.life <= 0) dead = true;
+      b.life -= dt;
+      if (b.life <= 0 && !dead) { dead = true; if (b.ex) this.blast(b.x, b.y, b); }   // 도토리는 떨어진 곳에서 터져요
       if (dead) this.bullets.splice(i, 1);
     }
     // 물풍선
@@ -450,7 +474,8 @@ class Game {
     }
     // ---- 지상 ----
     const sl = inSlow(p.x, p.y, this.slow);
-    const spd = SPEED * (p.heal > 0 ? .6 : 1) * (sl ? sl.f : 1);
+    p.slowT = Math.max(0, p.slowT - dt);
+    const spd = SPEED * (p.heal > 0 ? .6 : 1) * (sl ? sl.f : 1) * (p.slowT > 0 ? .55 : 1);
     p.x += ux * spd * dt; p.y += uy * spd * dt;
     this.resolve(p);
     if (I.slot >= 0) { if (I.slot !== p.cur) { p.cur = I.slot; p.rl = 0; p.cd = Math.max(p.cd, .2); } I.slot = -1; }
@@ -474,7 +499,8 @@ class Game {
         const bx = p.x + Math.cos(p.a) * PR, by = p.y + Math.sin(p.a) * PR;
         for (let i = 0; i < w.pel; i++) {
           const ang = p.a + (this.R() - .5) * 2 * w.spr, sp = w.spd * (w.pel > 1 ? .85 + this.R() * .3 : 1);
-          this.bullets.push({ x: bx, y: by, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, dmg: w.dmg, o: p, life: w.life, b: w.b, wk: p.slots[p.cur] });
+          this.bullets.push({ x: bx, y: by, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, dmg: w.dmg, o: p, life: w.life, b: w.b, wk: p.slots[p.cur],
+                              ex: w.ex || 0, exd: w.exd || 0, slow: w.slow || 0, bn: w.bounce || 0 });
         }
         this.emit({ k: 'sh', w: p.slots[p.cur], x: Math.round(p.x), y: Math.round(p.y), id: p.id });
         if (p.mags[p.cur] === 0 && p.ammo > 0) { p.rl = w.rl; this.emit({ k: 'rl', id: p.id }); }
@@ -536,6 +562,14 @@ class Game {
     return null;
   }
 
+  blast(x, y, b) {                       // 도토리 대포 폭발 (자기 자신도 맞아요, 팀원은 안전)
+    this.emit({ k: 'ex', x: Math.round(x), y: Math.round(y) });
+    for (const q of this.players) {
+      if (!q.alive || q.st !== 'ground' || (q !== b.o && this.ally(q, b.o))) continue;
+      const d = dist(q.x, q.y, x, y);
+      if (d < b.ex + PR) { const dmg = Math.round(b.exd * (1 - Math.max(0, d - PR) / b.ex)); if (dmg > 0) this.damage(q, dmg, b.o, b.wk); }
+    }
+  }
   explode(b) {
     this.emit({ k: 'boom', x: Math.round(b.tx), y: Math.round(b.ty) });
     for (const q of this.players) {
@@ -664,6 +698,8 @@ class Game {
       const Wp = WEAP[p.slots[i]]; let s = Wp.rank;
       if (Wp.b === 'pick') s += d > 450 ? 2 : -1.5;
       if (Wp.b === 'band') s += d < 220 ? 2 : -1;
+      if (Wp.b === 'acorn') s += d > 190 && d < 480 ? 1.5 : -2;      // 너무 가까우면 나도 맞아요
+      if (Wp.b === 'bubble') s += d < 300 ? .5 : -.5;
       if (p.mags[i] === 0) s -= 1;
       if (s > bs) { bs = s; best = i; }
     }
@@ -791,9 +827,9 @@ class Game {
     } else if (T && T.alive && (w || !A.loot)) {
       const d = dist(p.x, p.y, T.x, T.y), ang = Math.atan2(T.y - p.y, T.x - p.x);
       if (A.tlos) { A.see += dt; if (!I.thr) I.a = ang + A.aimErr * (w && w.b === 'pick' ? .45 : 1); }
-      if (w) { if (A.tlos && A.see > .6 && d < w.spd * w.life * .8 && p.mags[p.cur] > 0 && (w.rate > .2 || R() < .7)) I.fire = true; }
+      if (w) { if (A.tlos && A.see > .6 && d < w.spd * w.life * .8 && !(w.ex && d < 150) && p.mags[p.cur] > 0 && (w.rate > .2 || R() < .7)) I.fire = true; }
       else if (d < FIST.range + PR + 6 && A.see > .35) I.fire = true;
-      const ideal = !w ? 0 : w.b === 'band' ? 170 : w.b === 'pick' ? 520 : 330;
+      const ideal = !w ? 0 : w.b === 'band' ? 170 : w.b === 'pick' ? 520 : w.b === 'acorn' ? 360 : w.b === 'bubble' ? 250 : 330;
       const rx = Math.cos(ang), ry = Math.sin(ang);
       let radial = d > ideal + 60 ? 1 : d < ideal - 60 ? -1 : 0; if (!w) radial = 1;
       let mx = rx * radial - ry * A.strafe * .8, my = ry * radial + rx * A.strafe * .8;
@@ -820,7 +856,7 @@ class Game {
       z: [Math.round(z.x), Math.round(z.y), Math.round(z.r), Math.round(z.tx), Math.round(z.ty), Math.round(z.tr), z.st, Math.round(z.tm * 10) / 10, z.shr ? 1 : 0],
       P: this.players.map(p => [p.id, Math.round(p.x), Math.round(p.y), Math.round(p.a * 100), Math.ceil(p.hp), Math.ceil(p.ar),
         p.st === 'plane' ? 0 : p.st === 'fall' ? 1 : 2, p.alive ? 1 : 0, p.cur, p.slots[0] || '', p.slots[1] || '', p.mags[0], p.mags[1],
-        p.ammo, p.carrots, p.balloons, p.kills, p.rl > 0 ? 1 : 0, p.heal > 0 ? Math.round(p.heal * 10) : 0, p.flash > 0 ? 1 : 0, Math.round(p.ft * 10), p.down ? 1 : 0, Math.round(p.rev * 20)]),
+        p.ammo, p.carrots, p.balloons, p.kills, p.rl > 0 ? 1 : 0, p.heal > 0 ? Math.round(p.heal * 10) : 0, p.flash > 0 ? 1 : 0, Math.round(p.ft * 10), p.down ? 1 : 0, Math.round(p.rev * 20), p.slowT > 0 ? 1 : 0]),
       B: this.bullets.map(b => [Math.round(b.x), Math.round(b.y), Math.round(b.vx / 10), Math.round(b.vy / 10), b.b]),
       T: this.thrown.map(b => { const f = b.t / b.dur; return [Math.round(lerp(b.x0, b.tx, f)), Math.round(lerp(b.y0, b.ty, f)), Math.round(Math.sin(f * Math.PI) * 60)]; }),
     };
@@ -828,7 +864,7 @@ class Game {
 }
 function decP(a) {
   return { id: a[0], x: a[1], y: a[2], a: a[3] / 100, hp: a[4], ar: a[5], st: a[6], alive: a[7], cur: a[8], slots: [a[9] || null, a[10] || null],
-           mags: [a[11], a[12]], ammo: a[13], carrots: a[14], balloons: a[15], kills: a[16], rl: a[17], heal: a[18] / 10, flash: a[19], ft: a[20] / 10, down: a[21] || 0, rev: (a[22] || 0) / 20 };
+           mags: [a[11], a[12]], ammo: a[13], carrots: a[14], balloons: a[15], kills: a[16], rl: a[17], heal: a[18] / 10, flash: a[19], ft: a[20] / 10, down: a[21] || 0, rev: (a[22] || 0) / 20, bub: a[23] || 0 };
 }
 
 /* =========================================================
@@ -863,6 +899,11 @@ function sfx(n, x, y) {
     case 'smg': tone(820, .05, 'square', .045 * v, 300); noise(.04, .06 * v, 3000); break;
     case 'shotgun': noise(.22, .22 * v, 1400); tone(160, .18, 'sawtooth', .09 * v, 50); tone(900, .12, 'triangle', .05 * v, 300, .02); break;
     case 'sniper': tone(1500, .3, 'sawtooth', .06 * v, 90); noise(.12, .16 * v, 5000); break;
+    case 'acorn': tone(180, .25, 'sine', .16 * v, 60); noise(.15, .14 * v, 700); break;
+    case 'bubble': tone(900 + Math.random() * 500, .09, 'sine', .06 * v, 1900); break;
+    case 'sling': tone(420, .08, 'triangle', .1 * v, 1100); noise(.05, .06 * v, 3500, 0, 'highpass'); break;
+    case 'bnc': tone(1600, .05, 'sine', .07 * v, 2400); break;
+    case 'pop': tone(1400, .06, 'sine', .08 * v, 500); break;
     case 'fist': tone(220, .08, 'triangle', .12 * v, 90); break;
     case 'hit': tone(880, .07, 'sine', .12, 1500); break;
     case 'boom': noise(.6, .3 * v, 900); tone(140, .45, 'sine', .2 * v, 40); for (let i = 0; i < 4; i++) tone(600 + Math.random() * 900, .12, 'sine', .05 * v, 1600, .05 + i * .06); break;
@@ -1044,6 +1085,15 @@ function onEvent(e) {
       if (e.id === V.you) V.shake = Math.max(V.shake, 5);
       break;
     case 'wall': burst(e.x, e.y, 3, ['#cfa877', '#e9d5b0'], 60); break;
+    case 'bnc': burst(e.x, e.y, 4, ['#ffffff', '#7fb8ff'], 90); sfx('bnc', e.x, e.y); break;
+    case 'bub': burst(e.x, e.y - 10, 6, ['#ffffff', '#bfe9ff', '#ffd1f0'], 110); sfx('pop', e.x, e.y); break;
+    case 'ex': {                            // 도토리 폭발
+      burst(e.x, e.y, 22, ['#8a5a3b', '#c98a4a', '#ffd25e', '#ffffff'], 260);
+      addPop(e.x, e.y - 20, '쾅!', '#ffb347', 40, true); sfx('boom', e.x, e.y);
+      const d = dist(e.x, e.y, V.camX, V.camY); if (d < 600) V.shake = Math.max(V.shake, 14 * (1 - d / 600));
+      V.rings = V.rings || []; V.rings.push({ x: e.x, y: e.y, t: performance.now() });
+      break;
+    }
     case 'boom': {
       splash(e.x, e.y); addPop(e.x, e.y - 20, '첨벙!', '#7fd0ff', 38, true); sfx('boom', e.x, e.y);
       const d = dist(e.x, e.y, V.camX, V.camY); if (d < 600) V.shake = Math.max(V.shake, 12 * (1 - d / 600));
@@ -1503,6 +1553,19 @@ function drawGun(k, x0) {
       ctx.beginPath(); ctx.moveTo(tx, -10); ctx.quadraticCurveTo(x0 + w.len * .7, 0, tx, 10); ctx.strokeStyle = '#e0473a'; ctx.lineWidth = 3; ctx.stroke(); break;
     }
     case 'sniper': rr(x0, -3, w.len, 6, 3); fs('#e8cf9a', 2.5); ctx.beginPath(); ctx.moveTo(x0 + w.len, -3); ctx.lineTo(x0 + w.len + 9, 0); ctx.lineTo(x0 + w.len, 3); ctx.closePath(); fs('#f5e2b8', 2.5); break;
+    case 'acorn':                          // 나무 통 대포 + 장전된 도토리
+      rr(x0, -7, w.len, 14, 6); fs('#8a5a3b', 3); ctx.fillStyle = '#6b4425'; ctx.fillRect(x0 + 8, -7, 4, 14); ctx.fillRect(x0 + 20, -7, 4, 14);
+      ctx.beginPath(); ctx.ellipse(x0 + w.len + 3, 0, 7, 6, 0, 0, 7); fs('#c98a4a', 2.5);
+      ctx.beginPath(); ctx.ellipse(x0 + w.len - 1, 0, 4, 7, 0, 0, 7); fs('#6b4a2f', 2.5); break;
+    case 'bubble':                         // 분홍 막대 + 비눗방울 고리
+      rr(x0, -3, w.len - 8, 6, 3); fs('#ff9fd0', 2.5);
+      circ(x0 + w.len, 0, 8); ctx.lineWidth = 6; ctx.strokeStyle = OUT; ctx.stroke(); ctx.lineWidth = 3; ctx.strokeStyle = '#7fd0ff'; ctx.stroke();
+      ctx.fillStyle = 'rgba(200,240,255,.5)'; ctx.fill(); break;
+    case 'sling': {                        // Y자 나무 새총 + 파란 구슬
+      ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(x0, 0); ctx.lineTo(x0 + 12, 0); ctx.lineTo(x0 + w.len, -8); ctx.moveTo(x0 + 12, 0); ctx.lineTo(x0 + w.len, 8);
+      ctx.strokeStyle = OUT; ctx.lineWidth = 8; ctx.stroke(); ctx.strokeStyle = '#d9a46e'; ctx.lineWidth = 4; ctx.stroke();
+      circ(x0 + w.len - 4, 0, 5); fs('#7fb8ff', 2); break;
+    }
   }
 }
 
@@ -1585,6 +1648,12 @@ function drawBullet(x, y, vx, vy, k) {
   if (k === 'seed') { ctx.beginPath(); ctx.ellipse(0, 0, 7, 3.6, 0, 0, 7); fs('#3d3d3d', 2); ctx.strokeStyle = '#eee'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(-5, 0); ctx.lineTo(5, 0); ctx.stroke(); }
   else if (k === 'pea') { circ(0, 0, 4.5); fs('#6cc251', 2); }
   else if (k === 'band') { ctx.beginPath(); ctx.ellipse(0, 0, 5, 2.6, 0, 0, 7); fs('#e0473a', 2); }
+  else if (k === 'acorn') { ctx.rotate(performance.now() / 80); ctx.beginPath(); ctx.ellipse(2, 0, 9, 8, 0, 0, 7); fs('#c98a4a', 2.5); ctx.beginPath(); ctx.ellipse(-4, 0, 5, 9, 0, 0, 7); fs('#6b4a2f', 2.5); }
+  else if (k === 'bubble') {
+    circ(0, 0, 9); ctx.fillStyle = 'rgba(200,240,255,.45)'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(90,160,210,.9)'; ctx.stroke();
+    circ(-3, -3, 2.5); ctx.fillStyle = '#fff'; ctx.fill();
+  }
+  else if (k === 'marble') { circ(0, 0, 5.5); fs('#7fb8ff', 2); circ(-1.8, -1.8, 1.8); ctx.fillStyle = '#fff'; ctx.fill(); }
   else { rr(-15, -2, 30, 4, 2); fs('#f0d9a8', 2); }
   ctx.restore();
 }
@@ -1633,6 +1702,13 @@ function drawPlayer(p, now, falling) {
     s: sc, flash: p.flash, walk, hop: falling ? 0 : Math.abs(Math.sin(walk)) * 3, noShadow: falling, weapon: p.cur < 2 ? p.slots[p.cur] : null,
     punch: pt ? clamp(1 - (now - pt) / 180, 0, 1) : 0, recoil: rc ? clamp(1 - (now - rc) / 100, 0, 1) : 0, heal: p.heal > 0,
   });
+  if (p.bub && !falling) {                // 비눗방울에 갇힘: 느려져요
+    const wob = Math.sin(now / 120 + p.id) * 2;
+    ctx.save(); circ(p.x, y - 4, 31 + wob);
+    ctx.fillStyle = 'rgba(200,240,255,.28)'; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(120,190,235,.85)'; ctx.stroke();
+    ctx.beginPath(); ctx.arc(p.x, y - 4, 25 + wob, 3.6, 4.6); ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 3; ctx.stroke();
+    ctx.restore();
+  }
   if (!falling && V.slow && V.slow.length && inSlow(p.x, p.y, V.slow)) {      // 물/우유에 잠긴 발 + 물결
     const water = V.map === 'garden';
     ctx.save(); ctx.globalAlpha *= water ? .8 : .9;
@@ -1819,6 +1895,14 @@ function render() {
   }
   for (const p of ground) drawTag(p);
   for (const b of B.T) { ctx.fillStyle = 'rgba(40,20,10,.25)'; ctx.beginPath(); ctx.ellipse(b[0], b[1], 9, 5, 0, 0, 7); ctx.fill(); circ(b[0], b[1] - b[2], 10); fs('#5ab4f0', 3); circ(b[0] - 3, b[1] - b[2] - 4, 2.5); ctx.fillStyle = '#fff'; ctx.fill(); }
+  if (V.rings && V.rings.length) {      // 도토리 폭발 충격파
+    V.rings = V.rings.filter(r => now - r.t < 400);
+    for (const r of V.rings) {
+      const f = (now - r.t) / 400, rad = 10 + 95 * f;
+      ctx.save(); ctx.globalAlpha = 1 - f; ctx.lineWidth = 2 + 6 * (1 - f); ctx.strokeStyle = '#ffd25e';
+      ctx.beginPath(); ctx.ellipse(r.x, r.y, rad, rad * .8, 0, 0, 7); ctx.stroke(); ctx.restore();
+    }
+  }
   updDrawParts(dt);
   drawZone(vx0, vy0, vx1, vy1, now);
   for (const p of ps) if (p.alive && p.st === 1 && vis(p.x, p.y, 100)) drawPlayer(p, now, true);
@@ -2534,20 +2618,27 @@ function runSelfTest() {
     NET.map = mm ? mm[1] : 'room';
     NET.mode = 'solo'; NET.ts = tmm ? +tmm[1] : 1; NET.nt = +((location.hash.match(/x(\d+)/) || [])[1] || 2); NET.lobby = [{ pid: 0, name: '테스트', color: 0, team: 0 }];
     startMatch(16); clearInterval(hostTimer);
-    let downs = 0, revives = 0, ffBad = 0;
+    let downs = 0, revives = 0, ffBad = 0; const fx = {};
     const me = G.byId.get(0); me.bot = true; me.ai = G.newAi();
     let frames = 0, maxEv = 0; const killLog = [];
     if (location.hash.startsWith('#shot')) { const d0 = G.damage.bind(G); G.damage = (q, ...a) => q.id === 0 ? 0 : d0(q, ...a); }   // 스크린샷용: 테스트 햄스터는 무적
     if (location.hash.startsWith('#shottouch')) { TOUCH.on = true; me.bot = false; }
     const shotAt = (location.hash.match(/@(\d+)/) || [])[1];
     const limit = location.hash.startsWith('#shot') ? 60 * (shotAt ? +shotAt : 45) : 60 * 600;
+    let gave = !location.hash.includes('weap');
     for (let i = 0; i < limit && !G.over; i++) {
       G.step(1 / 60);
+      if (!gave && me.st === 'ground' && G.t > 30) {      // 스크린샷용: 새 무기를 손과 발밑에
+        gave = true; me.slots = ['acorn', 'bubble']; me.mags = [3, 18]; me.ammo = 60; me.cur = 0;
+        ['acorn', 'bubble', 'sling'].forEach((k, j) => G.addItem(k, me.x - 90 + j * 90, me.y + 110));
+      }
       const evs = G.ev; G.ev = []; maxEv = Math.max(maxEv, evs.length);
       for (const e of evs) {
         if (e.k === 'kill') killLog.push(Math.round(G.t) + 's:' + e.w + (e.pl ? '#' + e.pl : ''));
         if (e.k === 'down') downs++;
         if (e.k === 'revive') revives++;
+        if (e.k === 'ex' || e.k === 'bub' || e.k === 'bnc') fx[e.k] = (fx[e.k] || 0) + 1;
+        if (e.k === 'sh') fx['sh_' + e.w] = (fx['sh_' + e.w] || 0) + 1;
         if ((e.k === 'kill' || e.k === 'down') && e.a >= 0 && G.byId.get(e.a).tm === G.byId.get(e.v).tm) ffBad++;
       }
       const s = G.snap(); JSON.stringify(s); s.E = evs; applySnap(s);
@@ -2567,7 +2658,7 @@ function runSelfTest() {
         MUSIC.track = 'game'; musicTick(); music = 'ok(' + n + ' steps)';
       }
     } catch (e) { music = 'ERR ' + e.message; }
-    out = `music=${music} OK t=${G.t.toFixed(1)} over=${G.over} alive=${alive.length} kills=${G.players.reduce((a, p) => a + p.kills, 0)} items=${G.items.size} frames=${frames} snapBytes=${JSON.stringify(G.snap()).length} zoneStage=${G.zone.st} ts=${G.ts} players=${G.players.length} downs=${downs} revives=${revives} ffBad=${ffBad} winTeam=${(G.players.find(p => p.alive) || {}).tm} places=${G.players.map(p => p.tm + ':' + p.place).join(',')}\nkills: ${killLog.join(' ')}`;
+    out = `music=${music} OK t=${G.t.toFixed(1)} over=${G.over} alive=${alive.length} kills=${G.players.reduce((a, p) => a + p.kills, 0)} items=${G.items.size} frames=${frames} snapBytes=${JSON.stringify(G.snap()).length} zoneStage=${G.zone.st} ts=${G.ts} players=${G.players.length} downs=${downs} revives=${revives} ffBad=${ffBad} winTeam=${(G.players.find(p => p.alive) || {}).tm} places=${G.players.map(p => p.tm + ':' + p.place).join(',')}\nfx: ${JSON.stringify(fx)}\nkills: ${killLog.join(' ')}`;
   } catch (e) { out = 'ERR ' + e.message + '\n' + e.stack; }
   document.title = out.slice(0, 120);
   const pre = document.createElement('pre'); pre.id = 'selftest'; pre.textContent = out; document.body.appendChild(pre);
