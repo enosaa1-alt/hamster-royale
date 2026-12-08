@@ -13,8 +13,8 @@
 <style>
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;overflow:hidden;background:#3d2b20;font-family:'Jua','Malgun Gothic',sans-serif;user-select:none}
-canvas{display:block;position:fixed;inset:0;touch-action:none;-webkit-touch-callout:none}
-body.ingame canvas{cursor:none}
+#cv{display:block;position:fixed;inset:0;touch-action:none;-webkit-touch-callout:none}
+body.ingame #cv{cursor:none}
 .screen{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:radial-gradient(circle at 30% 20%,#ffe7b8,#f3b673 60%,#d98b4e);z-index:5}
 .screen.show{display:flex}
 .overlay{background:rgba(40,25,15,.55)}
@@ -41,6 +41,9 @@ textarea{font-family:Consolas,monospace;font-size:13px;width:100%;border:3px sol
 .swatches{display:flex;gap:8px;justify-content:center;margin:12px 0}
 .sw{width:36px;height:36px;border-radius:50%;border:4px solid #3b2a20;cursor:pointer}
 .sw.sel{outline:4px solid #ff6b8b;outline-offset:2px}
+.hats{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:4px 0 10px}
+.hat{width:52px;height:52px;border:3px solid #3b2a20;border-radius:14px;background:#fff8ea;cursor:pointer;box-shadow:0 3px 0 #3b2a20}
+.hat.sel{outline:4px solid #ff6b8b;outline-offset:1px;background:#fff1c4}
 .help{font-size:15px;text-align:left;background:#fff3dc;border:3px dashed #c99a6b;border-radius:14px;padding:10px 14px;margin-top:12px;line-height:1.65}
 .code{font-size:48px;letter-spacing:8px;background:#fff;border:4px solid #3b2a20;border-radius:16px;padding:2px 18px;display:inline-block;margin:6px 0}
 .plist{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:12px 0;min-height:44px}
@@ -64,6 +67,7 @@ select{font:inherit;font-size:17px;padding:6px 10px;border:3px solid #3b2a20;bor
   .btn{font-size:18px;padding:8px 12px} input{font-size:17px;padding:8px 10px}
   .help{font-size:13px;line-height:1.5} .code{font-size:34px} #resTitle{font-size:32px}
   .sw{width:30px;height:30px}
+  .hat{width:42px;height:42px}
 }
 </style>
 </head>
@@ -75,6 +79,8 @@ select{font:inherit;font-size:17px;padding:6px 10px;border:3px solid #3b2a20;bor
   <div class="sub">최후의 햄스터가 해바라기씨를 독차지한다!</div>
   <input id="nameIn" maxlength="10" placeholder="닉네임">
   <div class="swatches" id="swatches"></div>
+  <div class="small">🎩 모자 고르기 — <b id="hatName"></b></div>
+  <div class="hats" id="hats"></div>
   <div class="row">게임 모드 <select id="soloMode"><option value="1">🐹 개인전 (최후의 1마리)</option><option value="2">👥 2:2 팀전</option><option value="3">👥 3:3 팀전</option><option value="4">👥 4:4 팀전</option></select>
     맵 <select id="mapSel" class="mapSel"></select></div>
   <div class="row"><button class="btn" id="bSolo">🤖 혼자 하기 (봇과 대결)</button><button class="btn gray" id="bMusic" style="font-size:16px">🎵 음악 켜짐</button></div>
@@ -134,7 +140,8 @@ select{font:inherit;font-size:17px;padding:6px 10px;border:3px solid #3b2a20;bor
 /* =========================================================
    햄스터 로얄 — 만화풍 2D 배틀로얄 (싱글 + 온라인 멀티)
    ========================================================= */
-const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+const cv = document.getElementById('cv');
+let ctx = cv.getContext('2d');            // 메뉴의 모자 미리보기 그릴 때 잠깐 바꿔 써요
 const $ = id => document.getElementById(id);
 let W = 0, H = 0, DPR = 1;
 function resize() {
@@ -300,7 +307,7 @@ class Game {
     this.ts = cfg.ts > 1 ? cfg.ts : 1;
     const total = this.ts > 1 ? this.ts * Math.max(2, cfg.nt | 0) : cfg.total;
     let tid = 0;
-    for (const h of cfg.humans) this.addPlayer(h.id, h.name, h.color, false, this.ts > 1 ? h.team | 0 : tid++);
+    for (const h of cfg.humans) this.addPlayer(h.id, h.name, h.color, false, this.ts > 1 ? h.team | 0 : tid++, h.hat);
     const names = BOT_NAMES.slice(); let bid = 100;
     const nextTeam = () => {
       if (this.ts === 1) return tid++;
@@ -308,7 +315,7 @@ class Game {
     };
     while (this.players.length < total) {
       const n = names.length ? names.splice(this.R() * names.length | 0, 1)[0] : '햄찌' + bid;
-      this.addPlayer(bid++, n, this.R() * COLORS.length | 0, true, nextTeam());
+      this.addPlayer(bid++, n, this.R() * COLORS.length | 0, true, nextTeam(), this.R() < .55 ? 1 + (this.R() * (HATS.length - 1) | 0) : 0);
     }
     // 사람이 있는 팀의 봇은 사람이 뛰어내릴 때 같이 내려요
     if (this.ts > 1) for (const p of this.players) if (p.bot && this.players.some(q => !q.bot && q.tm === p.tm)) p.ai.dropAt = PLANE_DUR + 5;
@@ -338,8 +345,8 @@ class Game {
   mates(p) { return this.players.filter(q => q !== p && q.tm === p.tm && this.ts > 1); }
   teamUp(tm) { return this.players.some(q => q.tm === tm && q.alive && !q.down); }   // 서 있는 팀원이 있는지
   aliveTeams() { return new Set(this.players.filter(p => p.alive).map(p => p.tm)).size; }
-  addPlayer(id, name, color, bot, tm) {
-    const p = { id, name, color, bot, tm, down: false, rev: 0, downBy: null, downW: '', slowT: 0, x: 0, y: 0, a: 0, hp: 100, ar: 0, slots: [null, null], mags: [0, 0], cur: 2, ammo: 0,
+  addPlayer(id, name, color, bot, tm, hat) {
+    const p = { id, name, color, bot, tm, hat: clamp(hat | 0, 0, HATS.length - 1), down: false, rev: 0, downBy: null, downW: '', slowT: 0, x: 0, y: 0, a: 0, hp: 100, ar: 0, slots: [null, null], mags: [0, 0], cur: 2, ammo: 0,
                 carrots: 0, balloons: 0, alive: true, kills: 0, st: 'plane', ft: 0, cd: 0, rl: 0, heal: 0, flash: 0, place: 0, zt: 0,
                 inp: { mx: 0, my: 0, a: 0, d: 0, fire: false, jump: false, pick: false, reload: false, heal: false, thr: false, slot: -1 },
                 ai: bot ? this.newAi() : null };
@@ -1029,7 +1036,7 @@ function beginView(d) {
     spec: -1, plane: d.plane, total: d.total, zoom: .6, camX: MAP / 2, camY: MAP / 2, punch: new Map(), recoil: new Map(),
     killedBy: '', myPlace: 0, result: null, ts: d.ts || 1, nt: d.nt || 0,
   });
-  for (const [id, name, color, bot, tm] of d.info) V.info.set(id, { name, color, bot, tm: tm == null ? id : tm });
+  for (const [id, name, color, bot, tm, hat] of d.info) V.info.set(id, { name, color, bot, tm: tm == null ? id : tm, hat: hat | 0 });
   V.myTm = V.info.has(V.you) ? V.info.get(V.you).tm : -1;
   for (const [id, type, x, y] of d.items) V.items.set(id, { id, type, x, y });
   hideAll(); document.body.classList.add('ingame');
@@ -1611,6 +1618,62 @@ function drawHamster(x, y, a, ci, o) {
   }
   if (o.heal) { ctx.save(); ctx.translate(25, 7); ctx.rotate(.6 + Math.sin(performance.now() / 60) * .2); ctx.beginPath(); ctx.moveTo(-4, -7); ctx.lineTo(4, -7); ctx.lineTo(0, 10); ctx.closePath(); fs('#ff9a3c', 2); ctx.restore(); }
   if (o.flash) { ctx.globalAlpha = A0 * .65; ctx.beginPath(); ctx.ellipse(0, 0, PR + 2, PR - 1, 0, 0, 7); ctx.fillStyle = '#fff'; ctx.fill(); ctx.globalAlpha = A0; }
+  if (o.hat) { ctx.rotate(-a); ctx.translate(Math.cos(a) * 4, Math.sin(a) * 4 - 13); drawHat(o.hat, a); }   // 모자는 항상 똑바로
+  ctx.restore();
+}
+
+/* ---------------- 꾸미기 모자 ---------------- */
+const HATS = [['없음', '🚫'], ['리본', '🎀'], ['왕관', '👑'], ['실크햇', '🎩'], ['고깔모자', '🎉'], ['해바라기', '🌻'],
+              ['딸기 모자', '🍓'], ['버섯 모자', '🍄'], ['야구모자', '🧢'], ['천사 고리', '😇']];
+function drawHat(id, a) {                  // (0,0) = 머리 위, 위쪽(-y)으로 그려요
+  ctx.save(); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  const dome = (rx, ry, col) => { ctx.beginPath(); ctx.ellipse(0, 0, rx, ry, 0, Math.PI, 0); ctx.closePath(); fs(col, 2.5); };
+  switch (id) {
+    case 1:                                // 리본
+      for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(0, -4); ctx.quadraticCurveTo(s * 15, -18, s * 16, -4); ctx.quadraticCurveTo(s * 15, 8, 0, -4); fs('#ff7fa8', 2.5); }
+      circ(0, -4, 4.5); fs('#ff4f86', 2.5); break;
+    case 2: {                              // 왕관
+      const g = ctx.createLinearGradient(0, -16, 0, 0); g.addColorStop(0, '#fff2a8'); g.addColorStop(1, '#f2b72c');
+      ctx.beginPath(); ctx.moveTo(-13, 0); ctx.lineTo(-14, -13); ctx.lineTo(-7, -6); ctx.lineTo(0, -17); ctx.lineTo(7, -6); ctx.lineTo(14, -13); ctx.lineTo(13, 0); ctx.closePath(); fs(g, 2.5);
+      for (const [x, y] of [[-14, -13], [0, -17], [14, -13]]) { circ(x, y, 2.6); fs('#fff6c9', 1.8); }
+      circ(0, -5, 3); fs('#e0473a', 1.8); circ(-7, -3.5, 2.2); fs('#5aa7e0', 1.5); circ(7, -3.5, 2.2); fs('#6fcf97', 1.5); break;
+    }
+    case 3:                                // 실크햇
+      ctx.beginPath(); ctx.ellipse(0, 0, 17, 5, 0, 0, 7); fs('#2b2b33', 2.5);
+      rr(-10, -24, 20, 24, 3); fs('#33333d', 2.5);
+      ctx.fillStyle = '#e0473a'; ctx.fillRect(-10, -9, 20, 5);
+      ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.fillRect(-7, -21, 4, 10); break;
+    case 4:                                // 고깔모자
+      ctx.save(); ctx.beginPath(); ctx.moveTo(-12, 0); ctx.lineTo(0, -28); ctx.lineTo(12, 0); ctx.closePath(); fs('#6c9bd2', 2.5); ctx.clip();
+      ctx.fillStyle = '#ffe14d'; for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(-14, -6 - i * 9); ctx.lineTo(14, -10 - i * 9); ctx.lineTo(14, -6 - i * 9); ctx.lineTo(-14, -2 - i * 9); ctx.closePath(); ctx.fill(); }
+      ctx.restore(); ctx.beginPath(); ctx.moveTo(-12, 0); ctx.lineTo(0, -28); ctx.lineTo(12, 0); ctx.closePath(); ctx.lineWidth = 2.5; ctx.strokeStyle = OUT; ctx.stroke();
+      circ(0, -29, 4.5); fs('#ff7fa8', 2.5); break;
+    case 5:                                // 해바라기
+      for (let i = 0; i < 10; i++) { const t = i / 10 * Math.PI * 2; ctx.beginPath(); ctx.ellipse(Math.cos(t) * 9, -9 + Math.sin(t) * 9, 5.5, 3, t, 0, 7); fs('#ffd23f', 2); }
+      circ(0, -9, 6.5); fs('#8a5a3b', 2.5); ctx.fillStyle = '#5a3a1e'; for (const [x, y] of [[-2, -10], [2, -8], [0, -12], [-1, -6]]) { circ(x, y, 1.1); ctx.fill(); } break;
+    case 6:                                // 딸기 모자
+      dome(13, 15, '#ff5a6e');
+      ctx.fillStyle = '#ffe58a'; for (const [x, y] of [[-6, -4], [0, -8], [6, -4], [-3, -11], [3, -11], [0, -3]]) { ctx.beginPath(); ctx.ellipse(x, y, 1.2, 1.8, 0, 0, 7); ctx.fill(); }
+      for (let i = 0; i < 5; i++) { const t = -Math.PI / 2 + (i - 2) * .55; ctx.beginPath(); ctx.ellipse(Math.cos(t) * 5, -15 + Math.sin(t) * 3 + 3, 5, 2.4, t, 0, 7); fs('#5fb85a', 1.8); }
+      ctx.beginPath(); ctx.moveTo(0, -16); ctx.lineTo(1, -22); ctx.lineWidth = 2.5; ctx.strokeStyle = '#4c9a48'; ctx.stroke(); break;
+    case 7:                                // 버섯 모자
+      rr(-5, -6, 10, 7, 3); fs('#fff3dc', 2);
+      dome(18, 14, '#e0473a');
+      ctx.fillStyle = '#fff'; for (const [x, y, r] of [[-9, -5, 3], [2, -10, 3.5], [10, -4, 2.5], [-3, -3, 2]]) { circ(x, y, r); ctx.fill(); } break;
+    case 8: {                              // 야구모자 (챙은 바라보는 쪽)
+      const dir = Math.cos(a) >= 0 ? 1 : -1;
+      ctx.beginPath(); ctx.ellipse(dir * 12, -1, 11, 4, 0, 0, 7); fs('#2f6fbf', 2.5);
+      dome(13, 12, '#4d8fe0');
+      ctx.strokeStyle = 'rgba(255,255,255,.5)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(0, -12); ctx.lineTo(0, 0); ctx.stroke();
+      circ(0, -12, 2.5); fs('#e0473a', 1.5); circ(-5, -5, 3); ctx.fillStyle = '#fff'; ctx.fill(); break;
+    }
+    case 9: {                              // 천사 고리 (둥실둥실)
+      const fy = -14 + Math.sin(performance.now() / 300) * 2.5;
+      ctx.beginPath(); ctx.ellipse(0, fy, 13, 4.5, 0, 0, 7); ctx.lineWidth = 7; ctx.strokeStyle = OUT; ctx.stroke();
+      ctx.lineWidth = 3.5; ctx.strokeStyle = '#ffe14d'; ctx.stroke();
+      ctx.globalAlpha *= .35; ctx.lineWidth = 10; ctx.strokeStyle = '#fff6a8'; ctx.stroke(); break;
+    }
+  }
   ctx.restore();
 }
 
@@ -1639,7 +1702,7 @@ function drawPlane(pp, riding, now) {
   ctx.beginPath(); ctx.moveTo(90, 0); ctx.lineTo(-60, 55); ctx.lineTo(-35, 0); ctx.closePath(); fs('#dceefe', 2.5);
   ctx.beginPath(); ctx.moveTo(90, 0); ctx.lineTo(-35, 0); ctx.strokeStyle = '#9fb9d6'; ctx.lineWidth = 1.5; ctx.stroke();
   ctx.restore();
-  if (riding) { const c = V.info.get(V.you); drawHamster(pp.x, pp.y, ang, c ? c.color : 0, { s: 1.3, walk: 0 }); }
+  if (riding) { const c = V.info.get(V.you); drawHamster(pp.x, pp.y, ang, c ? c.color : 0, { s: 1.3, walk: 0, hat: c ? c.hat : 0 }); }
 }
 
 function drawBullet(x, y, vx, vy, k) {
@@ -1690,7 +1753,7 @@ function drawPlayer(p, now, falling) {
   }
   if (p.down) {                         // 기절: 납작 엎드려 별이 빙글빙글
     ctx.save(); ctx.globalAlpha *= .75;
-    drawHamster(p.x, y, p.a, inf.color, { s: .9, flash: p.flash, walk: 0, hop: 0 });
+    drawHamster(p.x, y, p.a, inf.color, { s: .9, flash: p.flash, walk: 0, hop: 0, hat: inf.hat });
     ctx.restore();
     for (let i = 0; i < 3; i++) {
       const a = now / 300 + i * 2.09;
@@ -1700,7 +1763,7 @@ function drawPlayer(p, now, falling) {
   }
   drawHamster(p.x, y, p.a, inf.color, {
     s: sc, flash: p.flash, walk, hop: falling ? 0 : Math.abs(Math.sin(walk)) * 3, noShadow: falling, weapon: p.cur < 2 ? p.slots[p.cur] : null,
-    punch: pt ? clamp(1 - (now - pt) / 180, 0, 1) : 0, recoil: rc ? clamp(1 - (now - rc) / 100, 0, 1) : 0, heal: p.heal > 0,
+    punch: pt ? clamp(1 - (now - pt) / 180, 0, 1) : 0, recoil: rc ? clamp(1 - (now - rc) / 100, 0, 1) : 0, heal: p.heal > 0, hat: inf.hat,
   });
   if (p.bub && !falling) {                // 비눗방울에 갇힘: 느려져요
     const wob = Math.sin(now / 120 + p.id) * 2;
@@ -2225,12 +2288,13 @@ function mergeIn(d, s) {
 const NET = { mode: null, peer: null, conns: [], host: null, lobby: [], nextPid: 1, code: '' };
 let G = null, hostTimer = null, inTimer = null, acc = 0, lastT = 0, tickN = 0, netEv = [];
 let myName = lsGet('hr_name', '햄찌' + (Math.random() * 900 + 100 | 0)), myColor = (+lsGet('hr_color', 0) || 0) % COLORS.length;
+let myHat = clamp(+lsGet('hr_hat', 0) || 0, 0, HATS.length - 1);
 
 function send(conn, msg) { try { if (conn && conn.open) conn.send(msg); } catch (e) {} }
 
 function startSolo() {
   NET.mode = 'solo'; NET.ts = +$('soloMode').value || 1; NET.nt = 2; NET.map = $('mapSel').value;
-  NET.lobby = [{ pid: 0, name: myName, color: myColor, team: 0 }];
+  NET.lobby = [{ pid: 0, name: myName, color: myColor, team: 0, hat: myHat }];
   startMatch(16);
 }
 
@@ -2268,9 +2332,9 @@ function startMatch(total) {
   const seed = (Math.random() * 2147483647) | 0;
   fixTeams();
   const map = MAPS[NET.map] ? NET.map : MAP_IDS[Math.random() * MAP_IDS.length | 0];     // 'random' → 아무 맵
-  G = new Game({ seed, map, humans: NET.lobby.map(l => ({ id: l.pid, name: l.name, color: l.color, team: l.team })), total: Math.max(total, NET.lobby.length), ts: NET.ts, nt: NET.nt });
+  G = new Game({ seed, map, humans: NET.lobby.map(l => ({ id: l.pid, name: l.name, color: l.color, team: l.team, hat: l.hat })), total: Math.max(total, NET.lobby.length), ts: NET.ts, nt: NET.nt });
   G.ev = [];
-  const base = { t: 'start', seed, map, info: G.players.map(p => [p.id, p.name, p.color, p.bot ? 1 : 0, p.tm]), ts: G.ts, nt: G.ts > 1 ? G.aliveTeams() : 0,
+  const base = { t: 'start', seed, map, info: G.players.map(p => [p.id, p.name, p.color, p.bot ? 1 : 0, p.tm, p.hat]), ts: G.ts, nt: G.ts > 1 ? G.aliveTeams() : 0,
                  items: [...G.items.values()].map(it => [it.id, it.type, Math.round(it.x), Math.round(it.y)]), plane: G.plane, total: G.players.length };
   for (const c of NET.conns) if (c.pid != null) send(c.conn, Object.assign({}, base, { you: c.pid }));
   beginView(Object.assign({}, base, { you: 0 }));
@@ -2361,7 +2425,7 @@ function noPeer() { if (typeof Peer === 'undefined') { toast('온라인 기능�
 
 async function hostCreate(fixedCode) {
   if (noPeer()) return;
-  NET.mode = 'host'; NET.conns = []; NET.nextPid = 1; NET.lobby = [{ pid: 0, name: myName, color: myColor, team: 0 }];
+  NET.mode = 'host'; NET.conns = []; NET.nextPid = 1; NET.lobby = [{ pid: 0, name: myName, color: myColor, team: 0, hat: myHat }];
   NET.ts = +$('soloMode').value || 1; NET.nt = 2; NET.map = $('mapSel').value;
   const code = fixedCode || genCode(); toast('방을 만드는 중...');
   const opts = await peerOptions();
@@ -2386,7 +2450,7 @@ function hostOnData(c, d) {
     if (c.pid != null) return;
     if (NET.lobby.length >= 16) { send(c.conn, { t: 'full' }); setTimeout(() => c.conn.close(), 300); return; }
     c.pid = NET.nextPid++; c.name = String(d.name || '햄찌').slice(0, 10); c.color = Math.abs(d.color | 0) % COLORS.length;
-    NET.lobby.push({ pid: c.pid, name: c.name, color: c.color });
+    NET.lobby.push({ pid: c.pid, name: c.name, color: c.color, hat: clamp(d.hat | 0, 0, HATS.length - 1) });
     send(c.conn, { t: 'welcome', pid: c.pid });
     broadcastLobby(); toast(c.name + ' 님이 들어왔어요!');
     for (const ms of [1500, 6000]) setTimeout(async () => {
@@ -2433,7 +2497,7 @@ async function joinRoom() {
         leaveToMenu();
       }
     }, 15000);
-    conn.on('open', () => send(conn, { t: 'hello', name: myName, color: myColor }));
+    conn.on('open', () => send(conn, { t: 'hello', name: myName, color: myColor, hat: myHat }));
     conn.on('data', clientOnData);
     conn.on('close', () => { if (NET.mode === 'client' && NET.host === conn) { toast('호스트와 연결이 끊어졌어요'); leaveToMenu(); } });
   });
@@ -2478,7 +2542,7 @@ function renderLobby(msg) {
   const chip = p => {
     const c = document.createElement('div'); c.className = 'pchip';
     const d = document.createElement('span'); d.className = 'dot'; d.style.background = COLORS[p.color % COLORS.length].b;
-    c.appendChild(d); c.appendChild(document.createTextNode(p.name + (p.pid === 0 ? ' 👑' : '') + (p.pid === NET.myPid && NET.mode === 'client' ? ' (나)' : '') + (ROUTE_LABEL[p.route] || '')));
+    c.appendChild(d); c.appendChild(document.createTextNode((p.hat ? HATS[p.hat][1] + ' ' : '') + p.name + (p.pid === 0 ? ' 👑' : '') + (p.pid === NET.myPid && NET.mode === 'client' ? ' (나)' : '') + (ROUTE_LABEL[p.route] || '')));
     if (ts > 1 && !msg.inGame && (host || p.pid === myPid)) {
       c.classList.add('click'); c.title = '눌러서 다른 팀으로 옮기기';
       c.onclick = () => host ? moveTeam(p.pid) : send(NET.host, { t: 'team' });
@@ -2564,11 +2628,25 @@ function buildSwatches() {
   const s = $('swatches'); s.innerHTML = '';
   COLORS.forEach((c, i) => {
     const d = document.createElement('div'); d.className = 'sw' + (i === myColor ? ' sel' : ''); d.style.background = c.b; d.title = c.n;
-    d.onclick = () => { myColor = i; lsSet('hr_color', i); buildSwatches(); };
+    d.onclick = () => { myColor = i; lsSet('hr_color', i); buildSwatches(); buildHats(); };
     s.appendChild(d);
   });
 }
 buildSwatches();
+function buildHats() {                     // 내 햄스터 색으로 모자 미리보기
+  const box = $('hats'); box.innerHTML = ''; $('hatName').textContent = HATS[myHat][0];
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  HATS.forEach((h, i) => {
+    const c = document.createElement('canvas'); c.className = 'hat' + (i === myHat ? ' sel' : ''); c.title = h[0];
+    c.width = c.height = 52 * dpr;
+    const old = ctx; ctx = c.getContext('2d');
+    try { ctx.scale(dpr, dpr); drawHamster(25, 31, 1.25, myColor, { s: .7, walk: 0, hat: i, noShadow: true }); if (!i) drawLabel(41, 11, '✕', 13, 1, '#ff8a8a'); }
+    finally { ctx = old; }
+    c.onclick = () => { myHat = i; lsSet('hr_hat', i); buildHats(); };
+    box.appendChild(c);
+  });
+}
+buildHats();
 $('nameIn').value = myName;
 $('nameIn').oninput = () => { myName = $('nameIn').value.trim().slice(0, 10) || '햄찌'; lsSet('hr_name', myName); };
 $('bSolo').onclick = () => { initAudio(); goFull(); startSolo(); };
@@ -2616,7 +2694,7 @@ function runSelfTest() {
   try {
     const tmm = location.hash.match(/team(\d)/), mm = location.hash.match(/map([a-z]+)/);
     NET.map = mm ? mm[1] : 'room';
-    NET.mode = 'solo'; NET.ts = tmm ? +tmm[1] : 1; NET.nt = +((location.hash.match(/x(\d+)/) || [])[1] || 2); NET.lobby = [{ pid: 0, name: '테스트', color: 0, team: 0 }];
+    NET.mode = 'solo'; NET.ts = tmm ? +tmm[1] : 1; NET.nt = +((location.hash.match(/x(\d+)/) || [])[1] || 2); NET.lobby = [{ pid: 0, name: '테스트', color: 0, team: 0, hat: 2 }];
     startMatch(16); clearInterval(hostTimer);
     let downs = 0, revives = 0, ffBad = 0; const fx = {};
     const me = G.byId.get(0); me.bot = true; me.ai = G.newAi();
