@@ -7,6 +7,8 @@
 <meta name="claude:search" content="A cartoon top-down battle royale game starring hamsters in a giant living room. Players parachute from a paper plane, grab sunflower-seed pistols, pea SMGs and water balloons, and fight bots until one hamster remains while a vacuum-cleaner zone shrinks. Bold outlined cartoon art with touch joysticks for phones.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='88'>🐹</text></svg>">
 <meta name="theme-color" content="#f3b673">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -3335,7 +3337,39 @@ $('bSet').onclick = () => { initAudio(); openModal('settings'); };
 $('bHelp').onclick = () => { initAudio(); openModal('howto'); };
 /* ----- 메뉴 배경: 거실 바닥 위를 뛰어다니는 햄스터들 + 미리보기 ----- */
 const MB = { hs: [], seeds: [], ox: 0, oy: 0 };
+function drawAppIcon() {                   // 앱 아이콘: 왕관 쓴 햄스터 (가운데 80% 안에 쏙)
+  const S = Math.min(W, H), g = ctx.createRadialGradient(W * .4, H * .32, S * .05, W / 2, H / 2, S * .75);
+  g.addColorStop(0, '#fff3cf'); g.addColorStop(.5, '#ffc46b'); g.addColorStop(1, '#ee8636');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  ctx.save(); ctx.translate(W / 2, H * .55); ctx.fillStyle = 'rgba(255,255,255,.16)';
+  for (let i = 0; i < 14; i++) { ctx.rotate(Math.PI * 2 / 14); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(S, -S * .11); ctx.lineTo(S, S * .11); ctx.closePath(); ctx.fill(); }
+  ctx.restore();
+  const k = ICON === 'm' ? .78 : 1, u = S / 100 * k, cx = W / 2, cy = H / 2 + H * .07 * k;   // m = 둥글게 잘려도 안전한 버전
+  ctx.save(); ctx.translate(cx, cy); ctx.scale(u, u); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  const F = (fill, lw) => { ctx.fillStyle = fill; ctx.fill(); ctx.lineWidth = lw || 2.2; ctx.strokeStyle = OUT; ctx.stroke(); };
+  ctx.fillStyle = 'rgba(90,45,10,.25)'; ctx.beginPath(); ctx.ellipse(0, 30, 30, 6, 0, 0, 7); ctx.fill();
+  for (const s of [-1, 1]) { ctx.beginPath(); ctx.arc(s * 21, -22, 9, 0, 7); F('#e9a24c'); ctx.beginPath(); ctx.arc(s * 21, -22, 5, 0, 7); ctx.fillStyle = '#f7a8b8'; ctx.fill(); }
+  const bg = ctx.createRadialGradient(-8, -14, 3, 0, 0, 38); bg.addColorStop(0, '#ffd99a'); bg.addColorStop(.6, '#f2b25c'); bg.addColorStop(1, '#d98a3a');
+  ctx.beginPath(); ctx.ellipse(0, 2, 32, 29, 0, 0, 7); F(bg);
+  ctx.beginPath(); ctx.ellipse(0, 11, 21, 17, 0, 0, 7); ctx.fillStyle = '#fff3dc'; ctx.fill();               // 하얀 볼/배
+  for (const s of [-1, 1]) {
+    ctx.beginPath(); ctx.ellipse(s * 15, 6, 9, 7.5, 0, 0, 7); ctx.fillStyle = '#fff8ea'; ctx.fill();            // 빵빵한 볼
+    ctx.beginPath(); ctx.ellipse(s * 17, 5, 5, 3.2, 0, 0, 7); ctx.fillStyle = 'rgba(255,120,140,.55)'; ctx.fill();
+    ctx.beginPath(); ctx.ellipse(s * 10, -5, 4.2, 5, 0, 0, 7); ctx.fillStyle = '#2b1d14'; ctx.fill();          // 눈
+    ctx.beginPath(); ctx.arc(s * 10 + 1.4, -7, 1.6, 0, 7); ctx.fillStyle = '#fff'; ctx.fill();
+  }
+  ctx.beginPath(); ctx.ellipse(0, 1, 2.8, 2, 0, 0, 7); F('#ff7f98', 1.4);                                     // 코
+  ctx.beginPath(); ctx.moveTo(-4, 4.5); ctx.quadraticCurveTo(-2, 7, 0, 4.5); ctx.quadraticCurveTo(2, 7, 4, 4.5); ctx.lineWidth = 1.4; ctx.strokeStyle = OUT; ctx.stroke();
+  ctx.beginPath(); ctx.rect(-1.6, 5.4, 3.2, 3); F('#ffffff', 1);                                                // 앞니
+  // 앞발로 해바라기씨 꼭 잡기
+  ctx.save(); ctx.translate(0, 19); ctx.rotate(-.25); ctx.beginPath(); ctx.ellipse(0, 0, 10, 5.5, 0, 0, 7); F('#3b3b3b', 2);
+  ctx.strokeStyle = '#f5f0e0'; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.moveTo(-7, 0); ctx.lineTo(7, 0); ctx.moveTo(-5, -2.6); ctx.lineTo(5, -2.6); ctx.stroke(); ctx.restore();
+  for (const s of [-1, 1]) { ctx.beginPath(); ctx.ellipse(s * 8, 18, 4.6, 3.6, 0, 0, 7); F('#f7a8b8', 1.8); }
+  ctx.translate(0, -24); ctx.scale(1.25, 1.25); drawHat(2, -Math.PI / 2);                                       // 왕관
+  ctx.restore();
+}
 function drawMenuBg(now, dt) {
+  if (ICON) return drawAppIcon();
   if (!floorPat) setTheme('room');
   MB.ox = (MB.ox + dt * 14) % 240; MB.oy = (MB.oy + dt * 8) % 240;
   ctx.save(); ctx.translate(-MB.ox, -MB.oy); ctx.fillStyle = floorPat; ctx.fillRect(0, 0, W + 240, H + 240); ctx.restore();
@@ -3357,7 +3391,8 @@ function drawMenuBg(now, dt) {
   if ($('menu').classList.contains('show')) drawPreview(now);
 }
 function drawPreview(now) {
-  const c = $('preview'), r = c.getBoundingClientRect(); if (!r.width) return;
+  const c = $('preview'); if (!c) return;
+  const r = c.getBoundingClientRect(); if (!r.width) return;
   const g = c.getContext('2d'), old = ctx; ctx = g;
   try {
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height);
@@ -3481,6 +3516,19 @@ function runSelfTest() {
   if (location.hash.includes('reward')) { pre.style.display = 'none'; showResult(); }
 }
 if (/^#(selftest|shot)/.test(location.hash)) runSelfTest();
+// 앱(PWA): 웹사이트(https)에서 열었을 때만 오프라인 도우미 등록 — 파일/exe/itch.io에서는 조용히 건너뛰어요
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+if (location.hash === '#pwatest') setTimeout(async () => {      // 앱 설치 준비 확인용
+  let r = 'pwa:';
+  try { const m = await (await fetch('manifest.webmanifest')).json(); r += ` manifest=${m.name},icons=${m.icons.length}`; } catch (e) { r += ' manifestERR ' + e.message; }
+  try { const reg = await Promise.race([navigator.serviceWorker.ready, new Promise((_, j) => setTimeout(() => j(new Error('timeout')), 4000))]); r += ' sw=' + (reg.active ? reg.active.state : 'none'); } catch (e) { r += ' swERR ' + e.message; }
+  try { const ks = await caches.keys(); let n = 0; for (const k of ks) n += (await (await caches.open(k)).keys()).length; r += ` cache=${ks.join('|')}:${n}`; } catch (e) { r += ' cacheERR'; }
+  console.log('PWATEST ' + r);
+}, 1500);
+let ICON = false;
+if (/^#icon/.test(location.hash)) { hideAll(); ICON = location.hash === '#iconm' ? 'm' : true; }   // 앱 아이콘 그림용
+if (location.hash === '#cover')               // 스토어 표지 그림용
+  $('menu').innerHTML = '<div class="logo" style="margin:auto;font-size:78px;text-align:center;display:flex;flex-direction:column;align-items:center"><img src="pwa/icon-512.png" alt="" style="width:150px;border-radius:34px;border:5px solid #3b2a20;box-shadow:0 8px 0 #3b2a20;margin-bottom:10px">햄스터 로얄<small style="display:block;margin-top:14px;font-size:26px;color:#fff;-webkit-text-stroke:5px #3b2a20;paint-order:stroke fill">귀여운 햄스터 배틀로얄!</small></div>';
 if (/^#ui/.test(location.hash)) {             // 스크린샷용: 상점/기록/설정 창
   PROF.coins = 950; PROF.lvl = 5; PROF.xp = 140; PROF.hats = [5, 10]; PROF.st.games = 12; PROF.st.wins = 3; PROF.st.kills = 41; PROF.ach = { first: 1, k10: 1, win1: 1 };
   refreshHub();

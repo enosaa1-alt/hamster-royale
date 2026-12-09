@@ -1,0 +1,25 @@
+{
+  "id": "./",
+  "name": "햄스터 로얄",
+  "short_name": "햄스터 로얄",
+  "description": "귀여운 햄스터들의 만화풍 배틀로얄! 종이비행기에서 뛰어내려 해바라기씨 총을 줍고, 다가오는 청소기를 피해 최후의 1마리가 되세요. 봇과 혼자 하기, 친구와 온라인 대결, 2:2~4:4 팀전.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "landscape",
+  "background_color": "#3d2b20",
+  "theme_color": "#f3b673",
+  "lang": "ko",
+  "dir": "ltr",
+  "categories": ["games", "entertainment"],
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "screenshots": [
+    { "src": "screenshot-1.png", "sizes": "1280x720", "type": "image/png", "form_factor": "wide", "label": "메인 화면" },
+    { "src": "screenshot-2.png", "sizes": "1280x720", "type": "image/png", "form_factor": "wide", "label": "보급 상자 전투" }
+  ]
+}
