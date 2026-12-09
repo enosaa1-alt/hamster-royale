@@ -723,6 +723,10 @@ class Game {
     p.slowT = Math.max(0, p.slowT - dt);
     const spd = SPEED * (p.heal > 0 ? .6 : 1) * (sl ? sl.f : 1) * (p.slowT > 0 ? .55 : 1);
     p.x += ux * spd * dt; p.y += uy * spd * dt;
+    if (p.kx || p.ky) {                  // 맞으면 살짝 밀려나요 (넉백)
+      p.x += p.kx * dt; p.y += p.ky * dt; const dec = Math.exp(-dt * 12); p.kx *= dec; p.ky *= dec;
+      if (Math.abs(p.kx) + Math.abs(p.ky) < 8) p.kx = p.ky = 0;
+    }
     this.resolve(p);
     if (I.slot >= 0) { if (I.slot !== p.cur) { p.cur = I.slot; p.rl = 0; p.cd = Math.max(p.cd, .2); } I.slot = -1; }
     p.cd -= dt;
@@ -834,7 +838,13 @@ class Game {
     if (att && att !== q && this.ally(att, q)) return;          // 팀킬 없음
     if (q.ar > 0 && !q.down) { const ab = Math.min(q.ar, amt * .5); q.ar -= ab; amt -= ab; }
     q.hp -= amt; q.flash = .12;
-    this.emit({ k: 'hit', x: Math.round(q.x), y: Math.round(q.y), n: Math.max(1, Math.round(amt)), id: q.id, by: att ? att.id : -1 });
+    let ha = 0;                                                   // 맞은 방향 (화면 효과용)
+    if (att && att !== q && !q.down) {
+      ha = Math.atan2(q.y - att.y, q.x - att.x);
+      const kb = Math.min(420, 90 + amt * 9) * (wk === 'zone' ? 0 : 1);
+      q.kx = (q.kx || 0) + Math.cos(ha) * kb; q.ky = (q.ky || 0) + Math.sin(ha) * kb;
+    }
+    this.emit({ k: 'hit', x: Math.round(q.x), y: Math.round(q.y), n: Math.max(1, Math.round(amt)), id: q.id, by: att ? att.id : -1, a: Math.round(ha * 100) / 100 });
     if (q.bot && att && att !== q && att.alive && !q.down) { q.ai.target = att; q.ai.see = Math.max(q.ai.see, .25); q.ai.hurt = 4; }
     if (q.hp > 0) return;
     if (q.down) this.kill(q, att && att !== q ? att : q.downBy, wk);
@@ -1165,7 +1175,7 @@ function sfx(n, x, y) {
     case 'bnc': tone(1600, .05, 'sine', .07 * v, 2400); break;
     case 'pop': tone(1400, .06, 'sine', .08 * v, 500); break;
     case 'fist': tone(220, .08, 'triangle', .12 * v, 90); break;
-    case 'hit': tone(880, .07, 'sine', .12, 1500); break;
+    case 'hit': tone(320, .12, 'square', .07, 110); noise(.08, .14, 900); break;          // 내가 맞았을 때 "윽"
     case 'boom': noise(.6, .3 * v, 900); tone(140, .45, 'sine', .2 * v, 40); for (let i = 0; i < 4; i++) tone(600 + Math.random() * 900, .12, 'sine', .05 * v, 1600, .05 + i * .06); break;
     case 'death': tone(1300, .35, 'triangle', .1 * v, 300); break;
     case 'kill': tone(660, .08, 'square', .06); tone(990, .12, 'square', .06, 0, .08); break;
@@ -1182,6 +1192,8 @@ function sfx(n, x, y) {
     case 'emo': tone(988, .07, 'sine', .08 * v, 1320); tone(1320, .09, 'sine', .07 * v, 0, .07); break;
     case 'throw': noise(.15, .08 * v, 2000, 0, 'bandpass'); break;
     case 'alarm': tone(880, .2, 'square', .06); tone(660, .25, 'square', .06, 0, .22); break;
+    case 'hitc': tone(1250, .05, 'square', .07, 1900); noise(.05, .16, 1800, 0, 'bandpass'); tone(150, .08, 'sine', .14, 70); break;   // 내가 맞혔을 때 "퍽!"
+    case 'hb': tone(62, .12, 'sine', .3, 45); tone(58, .12, 'sine', .22, 42, .16); break;                                          // 두근두근
     case 'streak': [784, 988, 1175, 1568].forEach((f, i) => tone(f, .1, 'square', .06, 0, i * .05)); break;
     case 'win': [523, 659, 784, 1047].forEach((f, i) => tone(f, .25, 'triangle', .12, 0, i * .15)); break;
   }
@@ -1293,6 +1305,7 @@ function beginView(d) {
     parts: [], pops: [], feed: [], shake: 0, msg: `${MAPS[mapId].n} 맵! 🛩️ 스페이스바로 뛰어내려요`, msgT: 5, ended: false, dead: false,
     spec: -1, plane: d.plane, total: d.total, zoom: .6, camX: MAP / 2, camY: MAP / 2, punch: new Map(), recoil: new Map(),
     killedBy: '', myPlace: 0, result: null, ts: d.ts || 1, nt: d.nt || 0, emo: new Map(), chat: [], drops: new Map(),
+    sq: new Map(), hm: null, kickM: 0, kickA: 0, zp: 0, hurtT: 0, hurtA: 0, hbT: 0,
     st: { kills: 0, dmg: 0, sup: 0, carrots: 0, streak: 0, lastK: 0, best: 0 }, rewarded: null, big: null, diff: d.diff == null ? 1 : d.diff, t0: performance.now(),
   });
   PAUSE.on = false;
@@ -1340,19 +1353,21 @@ function onEvent(e) {
   switch (e.k) {
     case 'ia': V.items.set(e.i[0], { id: e.i[0], type: e.i[1], x: e.i[2], y: e.i[3] }); break;
     case 'id': V.items.delete(e.id); break;
-    case 'sh':
+    case 'sh': {
       (e.w === 'fist' ? V.punch : V.recoil).set(e.id, performance.now());
       sfx(e.w, e.x, e.y);
       if (e.id === V.you && e.w !== 'fist') V.shake = Math.max(V.shake, e.w === 'sniper' ? 7 : e.w === 'shotgun' ? 6 : 2);
+      muzzleFx(e);
       break;
+    }
     case 'hit':
+      hitFx(e);
       if (PROF.set.dmg) addPop(e.x + (Math.random() - .5) * 16, e.y - 26, '' + e.n, e.id === V.you ? '#ff6b6b' : e.by === V.you ? '#ffe14d' : '#ffffff', e.n >= 40 ? 30 : 22);
       if (e.by === V.you && e.id !== V.you) V.st.dmg += e.n;
-      burst(e.x, e.y, 6, ['#ffffff', '#ffd25e']);
-      if (e.by === V.you || e.id === V.you) sfx('hit');
+      if (e.by === V.you && e.id !== V.you) sfx('hitc'); else if (e.id === V.you) sfx('hit');
       if (e.id === V.you) V.shake = Math.max(V.shake, 5);
       break;
-    case 'wall': burst(e.x, e.y, 3, ['#cfa877', '#e9d5b0'], 60); break;
+    case 'wall': burst(e.x, e.y, 5, ['#cfa877', '#e9d5b0', '#ffffff'], 110); break;
     case 'bnc': burst(e.x, e.y, 4, ['#ffffff', '#7fb8ff'], 90); sfx('bnc', e.x, e.y); break;
     case 'bub': burst(e.x, e.y - 10, 6, ['#ffffff', '#bfe9ff', '#ffd1f0'], 110); sfx('pop', e.x, e.y); break;
     case 'ex': {                            // 도토리 폭발
@@ -1374,7 +1389,8 @@ function onEvent(e) {
       addPop(e.x, e.y - 10, ['뿅!', '퍽!', '꽥!', '찍!'][Math.random() * 4 | 0], '#ffe14d', 40, true);
       burst(e.x, e.y, 18, ['#ffffff', '#ffd25e', '#ff9fb3'], 220);
       sfx('death', e.x, e.y);
-      if (e.a === V.you && e.v !== V.you) { V.msg = '🌻 ' + vic + ' 처치!'; V.msgT = 2.5; sfx('kill'); addStreak(); }
+      if (e.a === V.you && e.v !== V.you) { V.msg = '🌻 ' + vic + ' 처치!'; V.msgT = 2.5; sfx('kill'); addStreak(); killFx(true); }
+      { const fc = COLORS[((V.info.get(e.v) || {}).color | 0) % COLORS.length]; burst(e.x, e.y, 14, [fc.b, fc.l], 300); }   // 털 뭉치 펑!
       if (V.ts > 1 && e.pl && tmOf(e.v) === V.myTm) V.myPlace = e.pl;
       if (isMate(e.v) && !V.dead) { V.msg = '💔 팀원 ' + vic + ' 탈락...'; V.msgT = 2.5; }
       if (e.v === V.you) {
@@ -1391,7 +1407,7 @@ function onEvent(e) {
       addPop(e.x, e.y - 10, '기절!', '#ffb3c1', 34, true); burst(e.x, e.y, 10, ['#ffffff', '#ff9fb3'], 160); sfx('death', e.x, e.y);
       if (e.v === V.you) { V.msg = '😵 기절했어요! 팀원 옆으로 기어가요'; V.msgT = 3.5; }
       else if (isMate(e.v)) { V.msg = `🆘 ${vic} 기절! 옆에 붙어 있으면 살릴 수 있어요`; V.msgT = 3; }
-      else if (e.a === V.you) { V.msg = '💫 ' + vic + ' 기절시켰어요!'; V.msgT = 2; sfx('kill'); }
+      else if (e.a === V.you) { V.msg = '💫 ' + vic + ' 기절시켰어요!'; V.msgT = 2; sfx('kill'); killFx(false); }
       break;
     }
     case 'drop':
@@ -1448,6 +1464,66 @@ function burst(x, y, n, cols, sp) {
     const a = Math.random() * 7, s = sp * (.3 + Math.random());
     V.parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, l: .35 + Math.random() * .3, m: .6, c: cols[i % cols.length], r: 2 + Math.random() * 3 });
   }
+}
+/* ---------------- 타격감 ---------------- */
+let HITSTOP = 0;
+const KICK = { pistol: 5, smg: 3, shotgun: 12, sniper: 16, acorn: 10, bubble: 1.5, sling: 4, golden: 3 };
+function muzzleFx(e) {                     // 총구 불꽃 + 씨앗 껍질 튀기기 + 화면 반동
+  const sp = V.B && V.B.Pm.get(e.id); if (!sp || e.w === 'fist' || V.parts.length > 600) return;
+  const a = e.id === V.you && sp.alive ? localAim() : sp.a, ca = Math.cos(a), sa = Math.sin(a);
+  const big = e.w === 'shotgun' || e.w === 'acorn' ? 1.6 : e.w === 'sniper' ? 1.4 : e.w === 'bubble' ? .7 : 1;
+  V.parts.push({ mf: 1, x: sp.x + ca * (PR + 30), y: sp.y + sa * (PR + 30), a, l: .06, m: .06, s: big, c: e.w === 'bubble' ? '#bfe9ff' : e.w === 'golden' ? '#fff6a8' : '#ffe14d' });
+  if (!['bubble', 'sling', 'acorn'].includes(e.w)) {
+    const side = Math.random() < .5 ? 1 : -1, s = 140 + Math.random() * 90, pa = a + side * (Math.PI / 2 + (Math.random() - .5) * .6);
+    V.parts.push({ shell: 1, x: sp.x + ca * 8, y: sp.y + sa * 8, vx: Math.cos(pa) * s - ca * 40, vy: Math.sin(pa) * s - sa * 40, rot: Math.random() * 6, vr: (Math.random() - .5) * 30, l: .45, m: .45 });
+  }
+  if (e.id === V.you) { V.kickA = a; V.kickM = Math.max(V.kickM || 0, KICK[e.w] || 3); }
+}
+function hitFx(e) {                        // 방향 있는 파편 + 몸 출렁 + 조준점 X + 맞은 방향 표시
+  const now = performance.now(), a = e.a || 0, n = Math.min(12, 4 + (e.n / 6 | 0));
+  for (let i = 0; i < n && V.parts.length < 600; i++) {
+    const pa = a + (Math.random() - .5) * 1.3, s = 160 + Math.random() * 260;
+    V.parts.push({ x: e.x, y: e.y, vx: Math.cos(pa) * s, vy: Math.sin(pa) * s, l: .25 + Math.random() * .2, m: .45, c: i % 3 ? '#ffffff' : '#ffd25e', r: 2 + Math.random() * 2.5 });
+  }
+  V.sq.set(e.id, now);
+  if (e.by === V.you && e.id !== V.you) V.hm = { t: now, kill: false, big: e.n >= 30 };
+  if (e.id === V.you) { V.hurtT = now; V.hurtA = a + Math.PI; }
+}
+function killFx(kill) {
+  V.hm = { t: performance.now(), kill: true, big: true };
+  V.zp = kill ? .07 : .04;
+  if (NET.mode === 'solo') HITSTOP = performance.now() + (kill ? 75 : 45);     // 살짝 멈칫! (혼자 하기만)
+}
+function drawHitFx(me, now) {              // 화면 위 효과: 조준점 X, 맞았을 때 빨간 테두리, 체력 낮을 때 두근두근
+  if (V.hm && now - V.hm.t < (V.hm.kill ? 320 : 200)) {
+    const k = (now - V.hm.t) / (V.hm.kill ? 320 : 200), sz = (V.hm.big ? 15 : 11) * (1 + (1 - k) * .5), g = 6;
+    let cx = mouse.x, cy = mouse.y;
+    if (TOUCH.on) { const a = localAim(); cx = W / 2 + Math.cos(a) * 120; cy = H / 2 + Math.sin(a) * 120; }
+    ctx.save(); ctx.globalAlpha = 1 - k * k; ctx.lineCap = 'round';
+    for (let pass = 0; pass < 2; pass++) {
+      ctx.strokeStyle = pass ? (V.hm.kill ? '#ff4f6d' : '#ffffff') : OUT; ctx.lineWidth = pass ? 3 : 7;
+      ctx.beginPath();
+      for (const [dx, dy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { ctx.moveTo(cx + dx * g, cy + dy * g); ctx.lineTo(cx + dx * (g + sz), cy + dy * (g + sz)); }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  const hurt = V.hurtT ? clamp(1 - (now - V.hurtT) / 450, 0, 1) : 0;
+  const low = me && me.alive && me.st === 2 && me.hp < 35 ? (35 - me.hp) / 35 : 0;
+  const pulse = low ? (.5 + .5 * Math.sin(now / 140)) * low * .55 : 0;
+  const v = Math.max(hurt * .38, pulse);
+  if (v > .01) {
+    const g = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * .32, W / 2, H / 2, Math.max(W, H) * .72);
+    g.addColorStop(0, 'rgba(255,40,60,0)'); g.addColorStop(1, `rgba(255,40,60,${v})`);
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  }
+  if (hurt > 0) {                          // 어디서 맞았는지: 화면 가장자리 빨간 반달
+    const a = V.hurtA, r = Math.min(W, H) * .42;
+    ctx.save(); ctx.globalAlpha = hurt; ctx.lineCap = 'round';
+    ctx.lineWidth = 14; ctx.strokeStyle = OUT; ctx.beginPath(); ctx.arc(W / 2, H / 2, r, a - .32, a + .32); ctx.stroke();
+    ctx.lineWidth = 8; ctx.strokeStyle = '#ff4f6d'; ctx.stroke(); ctx.restore();
+  }
+  if (low && now - (V.hbT || 0) > 900 - low * 300) { V.hbT = now; sfx('hb'); }
 }
 function splash(x, y) { burst(x, y, 30, ['#7fd0ff', '#bfe8ff', '#ffffff'], 320); V.parts.push({ ring: 1, x, y, l: .5, m: .5 }); }
 function addPop(x, y, text, col, size, bg) { if (V.pops.length < 80) V.pops.push({ x, y, text, col, size, l: .9, m: .9, bg }); }
@@ -2179,8 +2255,9 @@ function drawPlayer(p, now, falling) {
     }
     return;
   }
+  const sqt = V.sq && V.sq.get(p.id), sqk = sqt ? clamp(1 - (now - sqt) / 160, 0, 1) : 0;   // 맞으면 몸이 출렁 + 하얗게 번쩍
   drawHamster(p.x, y, p.a, inf.color, {
-    s: sc, flash: p.flash, walk, hop: falling ? 0 : Math.abs(Math.sin(walk)) * 3, noShadow: falling, weapon: p.cur < 2 ? p.slots[p.cur] : null,
+    s: sc * (1 + sqk * .16), flash: p.flash || sqk > .35, walk, hop: falling ? 0 : Math.abs(Math.sin(walk)) * 3, noShadow: falling, weapon: p.cur < 2 ? p.slots[p.cur] : null,
     punch: pt ? clamp(1 - (now - pt) / 180, 0, 1) : 0, recoil: rc ? clamp(1 - (now - rc) / 100, 0, 1) : 0, heal: p.heal > 0, hat: inf.hat,
   });
   if (p.bub && !falling) {                // 비눗방울에 갇힘: 느려져요
@@ -2299,6 +2376,20 @@ function updDrawParts(dt) {
     const p = V.parts[i]; p.l -= dt;
     if (p.l <= 0) { V.parts.splice(i, 1); continue; }
     if (p.ring) { const f = 1 - p.l / p.m; ctx.globalAlpha = 1 - f; ctx.strokeStyle = '#bfe8ff'; ctx.lineWidth = 6; circ(p.x, p.y, 20 + f * 130); ctx.stroke(); ctx.globalAlpha = 1; continue; }
+    if (p.mf) {                            // 총구 불꽃
+      const f = p.l / p.m, s = p.s * (.8 + .4 * f);
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.a); ctx.globalAlpha = Math.min(1, f * 1.6);
+      ctx.beginPath(); ctx.moveTo(-4 * s, 0); ctx.lineTo(4 * s, -9 * s); ctx.lineTo(9 * s, -3 * s); ctx.lineTo(24 * s, 0); ctx.lineTo(9 * s, 3 * s); ctx.lineTo(4 * s, 9 * s); ctx.closePath();
+      ctx.fillStyle = p.c; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = OUT; ctx.stroke();
+      circ(4 * s, 0, 4 * s); ctx.fillStyle = '#fff'; ctx.fill();
+      ctx.restore(); continue;
+    }
+    if (p.shell) {                         // 해바라기씨 껍질
+      p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= .86; p.vy *= .86; p.rot += p.vr * dt; p.vr *= .9;
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.globalAlpha = clamp(p.l / .2, 0, 1);
+      ctx.beginPath(); ctx.ellipse(0, 0, 5, 2.6, 0, 0, 7); ctx.fillStyle = '#3b3b3b'; ctx.fill(); ctx.lineWidth = 1.2; ctx.strokeStyle = '#f5f0e0'; ctx.beginPath(); ctx.moveTo(-3, 0); ctx.lineTo(3, 0); ctx.stroke();
+      ctx.restore(); continue;
+    }
     p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= .9; p.vy *= .9;
     ctx.globalAlpha = clamp(p.l / .3, 0, 1); ctx.fillStyle = p.c; circ(p.x, p.y, p.r); ctx.fill();
   }
@@ -2340,8 +2431,10 @@ function render() {
   const baseZ = TOUCH.on ? Math.min(W / 1150, H / 650) : Math.min(W / 1500, H / 950) * 1.05;
   V.zoom = lerp(V.zoom, baseZ * zt, Math.min(1, dt * 3));
   V.shake = Math.max(0, V.shake - dt * 30);
-  const Z = V.zoom, shk = V.shake * PROF.set.shake, sx = (Math.random() - .5) * shk, sy = (Math.random() - .5) * shk;
-  ctx.translate(W / 2 + sx, H / 2 + sy); ctx.scale(Z, Z); ctx.translate(-V.camX, -V.camY);
+  V.kickM = Math.max(0, (V.kickM || 0) - dt * 70); V.zp = Math.max(0, (V.zp || 0) - dt * .35);
+  const Z = V.zoom * (1 + V.zp), shk = V.shake * PROF.set.shake, sx = (Math.random() - .5) * shk, sy = (Math.random() - .5) * shk;
+  const kx = Math.cos(V.kickA || 0) * V.kickM * PROF.set.shake, ky = Math.sin(V.kickA || 0) * V.kickM * PROF.set.shake;   // 쏠 때 화면이 살짝 뒤로
+  ctx.translate(W / 2 + sx - kx, H / 2 + sy - ky); ctx.scale(Z, Z); ctx.translate(-V.camX, -V.camY);
   const vx0 = V.camX - W / 2 / Z - 60, vy0 = V.camY - H / 2 / Z - 60, vx1 = V.camX + W / 2 / Z + 60, vy1 = V.camY + H / 2 / Z + 60;
   const vis = (x, y, r) => x + r > vx0 && x - r < vx1 && y + r > vy0 && y - r < vy1;
   ctx.fillStyle = TH.bg; ctx.fillRect(vx0, vy0, vx1 - vx0, vy1 - vy0);
@@ -2589,6 +2682,7 @@ function drawHUD(me, ps, t, now, dt) {
     circ(b.x, b.y, b.r); fs('rgba(255,250,240,.9)', 3);
     ctx.fillStyle = OUT; ctx.fillRect(b.x - 7, b.y - 8, 5, 16); ctx.fillRect(b.x + 2, b.y - 8, 5, 16);
   }
+  drawHitFx(me, now);
   drawStreak(now);
   drawEmoBar(now);
   if (!sndOn) drawLabel(14, 98, '🔇 소리 꺼짐 (M)', 14, 1, '#fff', 'left');
@@ -2823,7 +2917,7 @@ function startMatch(total) {
 function hostLoop() {
   if (!G) return;
   const now = performance.now(); acc += Math.min(1, (now - lastT) / 1000); lastT = now;
-  if (PAUSE.on && NET.mode === 'solo') { acc = 0; return; }       // 혼자 하기: 일시정지하면 세상도 멈춰요
+  if ((PAUSE.on || now < HITSTOP) && NET.mode === 'solo') { acc = 0; return; }   // 일시정지 / 처치 순간 멈칫       // 혼자 하기: 일시정지하면 세상도 멈춰요
   const me = G.byId.get(0);
   if (me && !me.bot && V.on) mergeIn(me.inp, gatherInput());
   let steps = 0;
@@ -3492,6 +3586,18 @@ function runSelfTest() {
       if (i % 30 === 0) { lastFrame = 0; render(); frames++; }
     }
     render();
+    if (location.hash.includes('fx')) {    // 스크린샷용: 타격감 효과를 계속 터뜨리기
+      const o = G.players.find(p => p.id !== 0 && p.alive);
+      if (o) { o.x = me.x + 190; o.y = me.y + 20; me.hp = 22; }
+      me.slots = ['shotgun', me.slots[1]]; me.cur = 0;
+      const s0 = G.snap(); s0.E = []; applySnap(s0); applySnap(s0);
+      mouse.x = W / 2 + 190 * V.zoom; mouse.y = H / 2 + 20 * V.zoom;
+      setInterval(() => {
+        onEvent({ k: 'sh', w: 'shotgun', x: me.x, y: me.y, id: 0 });
+        if (o) onEvent({ k: 'hit', x: o.x, y: o.y, n: 34, id: o.id, by: 0, a: .1 });
+        onEvent({ k: 'hit', x: me.x, y: me.y, n: 9, id: 0, by: o ? o.id : -1, a: -2.2 });
+      }, 450);
+    }
     if (location.hash.includes('emo')) {   // 스크린샷용: 찍는 순간까지 말풍선 유지
       const other = G.players.find(p => p.id !== 0 && p.alive);
       setInterval(() => { onEvent({ k: 'emo', id: 0, e: 4 }); if (other) onEvent({ k: 'emo', id: other.id, e: 1 }); }, 1000);
