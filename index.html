@@ -207,13 +207,16 @@ const WEAP = {
   acorn:   { n: '도토리 대포',     dmg: 12, rate: 1.5,  mag: 3,  rl: 3.0, spd: 560,  spr: .03,  pel: 1, life: 1.0, len: 34, b: 'acorn', rank: 4, ex: 95, exd: 38 },
   bubble:  { n: '비눗방울 총',     dmg: 6,  rate: .2,   mag: 18, rl: 1.6, spd: 520,  spr: .12,  pel: 1, life: 1.1, len: 26, b: 'bubble', rank: 2, slow: 1.6 },
   sling:   { n: '구슬 새총',       dmg: 22, rate: .55,  mag: 6,  rl: 1.6, spd: 900,  spr: .03,  pel: 1, life: .9,  len: 24, b: 'marble', rank: 3, bounce: 2 },
+  // 보급 상자에서만 나와요
+  golden:  { n: '황금 씨앗 연발총', dmg: 12, rate: .085, mag: 40, rl: 1.9, spd: 1150, spr: .08,  pel: 1, life: .7,  len: 32, b: 'gold', rank: 5 },
 };
+const DROP = { first: 30, every: 42, max: 3, fall: 8 };   // 보급 상자: 비행기 끝나고 30초 뒤 첫 상자, 42초마다, 최대 3개, 8초 동안 낙하
 const FIST = { n: '앞발 펀치', dmg: 16, rate: .45, range: 50 };
 const LOOT = [['pistol', 14], ['smg', 9], ['shotgun', 9], ['sniper', 4], ['acorn', 3], ['bubble', 7], ['sling', 7],
               ['ammo', 28], ['carrot', 16], ['armor', 9], ['balloon', 12]];
-const ITEM_NAME = { ammo: '해바라기씨 봉투', carrot: '당근', armor: '호두 갑옷', balloon: '물풍선' };
+const ITEM_NAME = { ammo: '해바라기씨 봉투', carrot: '당근', armor: '호두 갑옷', balloon: '물풍선', supply: '📦 보급 상자' };
 const itemName = t => WEAP[t] ? WEAP[t].n : (ITEM_NAME[t] || t);
-const WICON = { pistol: '🌻', smg: '🟢', shotgun: '🪃', sniper: '🥢', acorn: '🌰', bubble: '🫧', sling: '🔵', fist: '🐾', balloon: '🎈', zone: '🧹' };
+const WICON = { pistol: '🌻', smg: '🟢', shotgun: '🪃', sniper: '🥢', acorn: '🌰', bubble: '🫧', sling: '🔵', golden: '🌟', fist: '🐾', balloon: '🎈', zone: '🧹' };
 // w: 대기 시간, s: 줄어드는 시간, f: 다음 반지름 비율, d: 구역 밖 초당 피해
 const ZONES = [{ w: 34, s: 24, f: .6, d: 3 }, { w: 22, s: 20, f: .55, d: 5 }, { w: 18, s: 16, f: .5, d: 8 },
                { w: 15, s: 14, f: .45, d: 12 }, { w: 12, s: 12, f: .4, d: 16 }, { w: 8, s: 16, f: 0, d: 25 }];
@@ -334,6 +337,8 @@ class Game {
     // 청소기 구역
     this.zone = { x: MAP / 2, y: MAP / 2, r: MAP * .75, sx: 0, sy: 0, sr: 0, tx: 0, ty: 0, tr: 0, st: 0, shr: false, tm: ZONES[0].w };
     this.pickZoneTarget();
+    // 보급 상자
+    this.drops = []; this.nDrops = 0; this.did = 1; this.dropT = PLANE_DUR + DROP.first;
     // 아이템 (작은 무더기로 배치)
     for (let s = 0; s < 95; s++) {
       const c = this.freeSpot(80); if (!c) continue;
@@ -460,6 +465,46 @@ class Game {
       }
     }
     this.updZone(dt);
+    this.updDrops();
+  }
+
+  /* ----- 보급 상자 ----- */
+  updDrops() {
+    if (this.nDrops < DROP.max && this.t >= this.dropT && this.aliveTeams() > 1) {
+      this.nDrops++; this.dropT = this.t + DROP.every + this.R() * 8;
+      let pos = null;
+      for (let k = 0; k < 30 && !pos; k++) {
+        const c = this.randInZone();
+        if (![[0, 0], [30, 0], [-30, 0], [0, 30], [0, -30]].some(([dx, dy]) => pointBlocked(c.x + dx, c.y + dy, this.obs))) pos = c;
+      }
+      if (pos) {
+        const d = { id: this.did++, x: Math.round(pos.x), y: Math.round(pos.y), land: this.t + DROP.fall };
+        this.drops.push(d);
+        this.emit({ k: 'drop', id: d.id, x: d.x, y: d.y, d: DROP.fall });
+        // 용감한 봇들은 떨어지는 곳으로 달려가요
+        for (const p of this.players) if (p.bot && p.alive && p.st === 'ground' && !p.down && p.ai.brave > .35 && dist(p.x, p.y, d.x, d.y) < 1300) {
+          p.ai.goal = { x: d.x + (this.R() - .5) * 60, y: d.y + (this.R() - .5) * 60 }; p.ai.goalT = DROP.fall + 6; p.ai.idle = 0;
+        }
+      }
+    }
+    for (let i = this.drops.length - 1; i >= 0; i--) {
+      const d = this.drops[i];
+      if (this.t < d.land) continue;
+      this.drops.splice(i, 1);
+      this.emit({ k: 'dland', id: d.id, x: d.x, y: d.y });
+      this.addItem('supply', d.x, d.y);
+    }
+  }
+  openSupply(it, p) {                    // 안에 든 것: 희귀 무기 + 갑옷 + 당근 + 탄약 + 물풍선
+    const R = this.R, wk = ['golden', 'golden', 'acorn', 'sniper'][R() * 4 | 0];
+    const loot = [[wk], ['armor'], ['carrot'], ['carrot'], ['ammo', { n: 60 }], ['balloon'], ['balloon']];
+    loot.forEach(([k, ex], i) => {
+      const a = i / loot.length * Math.PI * 2 + R(), r = 40 + R() * 22;
+      let x = clamp(it.x + Math.cos(a) * r, 30, MAP - 30), y = clamp(it.y + Math.sin(a) * r, 30, MAP - 30);
+      if (pointBlocked(x, y, this.obs)) { x = it.x; y = it.y; }
+      this.addItem(k, x, y, ex);
+    });
+    this.emit({ k: 'sopen', id: p.id, x: Math.round(it.x), y: Math.round(it.y), w: wk });
   }
 
   updPlayer(p, dt, pt) {
@@ -550,6 +595,10 @@ class Game {
 
   tryPick(p, it, pick) {
     const T = it.type, Wp = WEAP[T];
+    if (T === 'supply') {                 // 보급 상자는 닿으면 열려요
+      this.items.delete(it.id); this.emit({ k: 'id', id: it.id });
+      this.openSupply(it, p); return 'ok';
+    }
     const take = () => {
       this.items.delete(it.id);
       this.emit({ k: 'id', id: it.id });
@@ -699,6 +748,7 @@ class Game {
   }
   botWants(p, it) {
     const T = it.type;
+    if (T === 'supply') return true;
     if (WEAP[T]) {
       if (p.slots.includes(T)) return p.ammo < 40;
       if (p.slots[0] === null || p.slots[1] === null) return true;
@@ -792,7 +842,7 @@ class Game {
       if (!A.target || (!p.slots[0] && !p.slots[1])) {
         let bl = null, bld = 560;
         for (const it of this.items.values()) {
-          const d = dist(p.x, p.y, it.x, it.y);
+          const d = dist(p.x, p.y, it.x, it.y) * (it.type === 'supply' ? .35 : 1);   // 보급 상자는 멀어도 가요
           if (d < bld && this.botWants(p, it)) { bld = d; bl = it; }
         }
         A.loot = bl;
@@ -936,6 +986,9 @@ function sfx(n, x, y) {
     case 'land': tone(120, .15, 'sine', .2, 60); break;
     case 'eat': for (let i = 0; i < 4; i++) noise(.05, .12, 2500, i * .2, 'highpass'); break;
     case 'heal': tone(523, .1, 'sine', .1); tone(784, .15, 'sine', .1, 0, .1); break;
+    case 'drop': [392, 523, 659].forEach((f, i) => tone(f, .18, 'triangle', .09, 0, i * .12)); noise(.8, .05, 600, 0, 'bandpass'); break;
+    case 'sopen': [659, 784, 988, 1319].forEach((f, i) => tone(f, .14, 'square', .05 * v, 0, i * .07)); noise(.15, .1 * v, 3000, 0, 'highpass'); break;
+    case 'golden': tone(1100, .05, 'square', .045 * v, 500); tone(2200, .04, 'sine', .03 * v, 1800); noise(.04, .05 * v, 3500); break;
     case 'emo': tone(988, .07, 'sine', .08 * v, 1320); tone(1320, .09, 'sine', .07 * v, 0, .07); break;
     case 'throw': noise(.15, .08 * v, 2000, 0, 'bandpass'); break;
     case 'alarm': tone(880, .2, 'square', .06); tone(660, .25, 'square', .06, 0, .22); break;
@@ -1048,7 +1101,7 @@ function beginView(d) {
     on: true, you: d.you, obs: m.obs, rugs: m.rugs, slow: m.slow, map: mapId, inSlow: null, info: new Map(), items: new Map(), A: null, B: null, tA: 0, tB: 0, iv: 50,
     parts: [], pops: [], feed: [], shake: 0, msg: `${MAPS[mapId].n} 맵! 🛩️ 스페이스바로 뛰어내려요`, msgT: 5, ended: false, dead: false,
     spec: -1, plane: d.plane, total: d.total, zoom: .6, camX: MAP / 2, camY: MAP / 2, punch: new Map(), recoil: new Map(),
-    killedBy: '', myPlace: 0, result: null, ts: d.ts || 1, nt: d.nt || 0, emo: new Map(), chat: [],
+    killedBy: '', myPlace: 0, result: null, ts: d.ts || 1, nt: d.nt || 0, emo: new Map(), chat: [], drops: new Map(),
   });
   for (const [id, name, color, bot, tm, hat] of d.info) V.info.set(id, { name, color, bot, tm: tm == null ? id : tm, hat: hat | 0 });
   V.myTm = V.info.has(V.you) ? V.info.get(V.you).tm : -1;
@@ -1147,6 +1200,23 @@ function onEvent(e) {
       else if (e.a === V.you) { V.msg = '💫 ' + vic + ' 기절시켰어요!'; V.msgT = 2; sfx('kill'); }
       break;
     }
+    case 'drop':
+      V.drops.set(e.id, { x: e.x, y: e.y, d: e.d, t: performance.now() });
+      V.msg = '📦 보급 상자가 떨어지고 있어요! 금색 화살표를 따라가요'; V.msgT = 3.5; sfx('drop');
+      break;
+    case 'dland':
+      V.drops.delete(e.id);
+      burst(e.x, e.y + 10, 16, ['#e9d5b0', '#cfa877', '#ffffff'], 200); addPop(e.x, e.y - 40, '쿵!', '#ffe14d', 34, true);
+      sfx('land', e.x, e.y);
+      { const d = dist(e.x, e.y, V.camX, V.camY); if (d < 500) V.shake = Math.max(V.shake, 8 * (1 - d / 500)); }
+      break;
+    case 'sopen':
+      burst(e.x, e.y, 26, ['#ffd25e', '#fff6a8', '#ffffff', '#ff9fb3'], 260); addPop(e.x, e.y - 40, '📦 보급!', '#ffd25e', 36, true);
+      sfx('sopen', e.x, e.y);
+      if (e.id === V.you) { V.msg = `📦 보급 상자를 열었어요! ${WICON[e.w] || ''} ${itemName(e.w)} 획득 찬스!`; V.msgT = 3; }
+      else if (isMate(e.id)) { V.msg = `📦 팀원 ${nm(e.id)}이(가) 보급 상자를 열었어요!`; V.msgT = 2.5; }
+      else { V.msg = `📦 ${nm(e.id)}이(가) 보급 상자를 가져갔어요...`; V.msgT = 2.5; }
+      break;
     case 'emo': {
       if (!(e.e >= 0 && e.e < EMOTES.length)) break;
       const now = performance.now();
@@ -1592,6 +1662,13 @@ function drawGun(k, x0) {
       rr(x0, -3, w.len - 8, 6, 3); fs('#ff9fd0', 2.5);
       circ(x0 + w.len, 0, 8); ctx.lineWidth = 6; ctx.strokeStyle = OUT; ctx.stroke(); ctx.lineWidth = 3; ctx.strokeStyle = '#7fd0ff'; ctx.stroke();
       ctx.fillStyle = 'rgba(200,240,255,.5)'; ctx.fill(); break;
+    case 'golden': {                       // 황금 연발총 (반짝반짝)
+      const g = ctx.createLinearGradient(0, -7, 0, 7); g.addColorStop(0, '#fff2a8'); g.addColorStop(.5, '#f2b72c'); g.addColorStop(1, '#b8801a');
+      rr(x0, -6, w.len, 12, 5); fs(g, 3);
+      ctx.fillStyle = '#fff'; for (let i = 0; i < 3; i++) { circ(x0 + 7 + i * 9, -1, 2.2); ctx.fill(); }
+      const tw = (performance.now() / 120) % 7;
+      ctx.save(); ctx.globalAlpha *= .8; star(x0 + w.len * .7, -9, 4 + Math.sin(tw) * 1.5, 1.6, 4, '#ffffff'); ctx.restore(); break;
+    }
     case 'sling': {                        // Y자 나무 새총 + 파란 구슬
       ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(x0, 0); ctx.lineTo(x0 + 12, 0); ctx.lineTo(x0 + w.len, -8); ctx.moveTo(x0 + 12, 0); ctx.lineTo(x0 + w.len, 8);
       ctx.strokeStyle = OUT; ctx.lineWidth = 8; ctx.stroke(); ctx.strokeStyle = '#d9a46e'; ctx.lineWidth = 4; ctx.stroke();
@@ -1804,13 +1881,38 @@ function drawBullet(x, y, vx, vy, k) {
     circ(0, 0, 9); ctx.fillStyle = 'rgba(200,240,255,.45)'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(90,160,210,.9)'; ctx.stroke();
     circ(-3, -3, 2.5); ctx.fillStyle = '#fff'; ctx.fill();
   }
+  else if (k === 'gold') { ctx.beginPath(); ctx.ellipse(0, 0, 8, 3.8, 0, 0, 7); fs('#ffd23f', 2); ctx.fillStyle = '#fff'; ctx.fillRect(-4, -1, 6, 1.6); }
   else if (k === 'marble') { circ(0, 0, 5.5); fs('#7fb8ff', 2); circ(-1.8, -1.8, 1.8); ctx.fillStyle = '#fff'; ctx.fill(); }
   else { rr(-15, -2, 30, 4, 2); fs('#f0d9a8', 2); }
   ctx.restore();
 }
 
+function drawCrate(x, y, s) {             // 보급 상자 (윗면 + 앞면 + 빨간 리본)
+  ctx.save(); ctx.translate(x, y); ctx.scale(s, s); ctx.lineJoin = 'round';
+  const fg = ctx.createLinearGradient(0, -10, 0, 16); fg.addColorStop(0, '#b97a43'); fg.addColorStop(1, '#8a5530');
+  rr(-24, -12, 48, 28, 6); fs(fg, 3.5);
+  rr(-24, -32, 48, 24, 6); fs('#e0ad6a', 3.5);
+  ctx.fillStyle = 'rgba(255,255,255,.3)'; ctx.fillRect(-19, -28, 38, 4);
+  ctx.fillStyle = '#e0473a'; ctx.fillRect(-4, -32, 8, 48); ctx.fillRect(-24, -23, 48, 7);
+  ctx.strokeStyle = OUT; ctx.lineWidth = 2; ctx.strokeRect(-4, -12, 8, 28);
+  for (const sx of [-1, 1]) { ctx.beginPath(); ctx.ellipse(sx * 8, -34, 8, 5, sx * .5, 0, 7); fs('#ff6b6b', 2.5); }
+  circ(0, -34, 4); fs('#e0473a', 2.5);
+  for (const [cx, cy] of [[-20, 12], [20, 12], [-20, -8], [20, -8]]) { circ(cx, cy, 3); fs('#ffd25e', 1.8); }
+  ctx.restore();
+}
 function drawItem(it, now) {
   const b = Math.sin(now / 280 + it.id), T = it.type;
+  if (T === 'supply') {                    // 땅에 내려온 보급 상자: 빛기둥 + 반짝이는 고리
+    ctx.save();
+    const g = ctx.createLinearGradient(0, it.y - 320, 0, it.y); g.addColorStop(0, 'rgba(255,225,77,0)'); g.addColorStop(1, 'rgba(255,225,77,.4)');
+    ctx.fillStyle = g; ctx.fillRect(it.x - 20, it.y - 320, 40, 320);
+    const pr = 34 + Math.sin(now / 200) * 4;
+    ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(255,225,77,.85)'; ctx.beginPath(); ctx.ellipse(it.x, it.y + 12, pr, pr * .45, 0, 0, 7); ctx.stroke();
+    ctx.fillStyle = 'rgba(50,25,10,.25)'; ctx.beginPath(); ctx.ellipse(it.x + 4, it.y + 14, 28, 9, 0, 0, 7); ctx.fill();
+    ctx.restore();
+    drawCrate(it.x, it.y - 2 - Math.abs(b) * 3, 1);
+    return;
+  }
   ctx.save(); ctx.translate(it.x, it.y);
   ctx.fillStyle = `rgba(50,25,10,${.24 - b * .06})`; ctx.beginPath(); ctx.ellipse(0, 8, 15 - b * 2, 6 - b, 0, 0, 7); ctx.fill();
   ctx.strokeStyle = 'rgba(255,240,150,.6)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(0, 8, 21, 8, 0, 0, 7); ctx.stroke();
@@ -2057,6 +2159,18 @@ function render() {
   }
   updDrawParts(dt);
   drawZone(vx0, vy0, vx1, vy1, now);
+  for (const [id, d] of V.drops) {         // 하늘에서 떨어지는 보급 상자
+    const f = clamp((now - d.t) / 1000 / d.d, 0, 1), h = (1 - f) * 650;
+    if (!vis(d.x, d.y - h, 120) && !vis(d.x, d.y, 60)) continue;
+    const pulse = .5 + .5 * Math.sin(now / 150);
+    ctx.save(); ctx.lineWidth = 4; ctx.strokeStyle = `rgba(255,90,90,${.5 + pulse * .4})`; ctx.setLineDash([10, 8]);
+    ctx.beginPath(); ctx.ellipse(d.x, d.y + 10, 46, 20, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = `rgba(50,25,10,${.1 + f * .25})`; ctx.beginPath(); ctx.ellipse(d.x, d.y + 12, 12 + f * 18, 5 + f * 6, 0, 0, 7); ctx.fill();
+    ctx.restore();
+    const sw = Math.sin(now / 500 + id) * 10 * (1 - f);
+    drawChute(d.x + sw, d.y - h - 20, 1.2, now);
+    drawCrate(d.x + sw, d.y - h, 1);
+  }
   for (const p of ps) if (p.alive && p.st === 1 && vis(p.x, p.y, 100)) drawPlayer(p, now, true);
   if (t < V.plane.dur + 4) drawPlane(pp, me && me.alive && me.st === 0, now);
   updDrawPops(dt);
@@ -2146,6 +2260,14 @@ function drawHUD(me, ps, t, now, dt) {
   if (V.ts > 1) for (const p of ps) if (isMate(p.id) && p.alive && p.st !== 0) {
     circ(mx + p.x * k, my + p.y * k, 4.5); fs(p.down && (now / 250 | 0) % 2 ? '#ff4d6d' : '#8fe9ff', 2);
   }
+  // 미니맵: 보급 상자 (떨어지는 중 = 깜빡임)
+  const blink = (now / 300 | 0) % 2;
+  const crates = [...[...V.drops.values()].map(d => ({ x: d.x, y: d.y, fall: true })), ...[...V.items.values()].filter(it => it.type === 'supply')];
+  for (const c of crates) {
+    if (c.fall && blink) continue;
+    ctx.fillStyle = '#ffd25e'; ctx.fillRect(mx + c.x * k - 5, my + c.y * k - 5, 10, 10);
+    ctx.lineWidth = 2; ctx.strokeStyle = OUT; ctx.strokeRect(mx + c.x * k - 5, my + c.y * k - 5, 10, 10);
+  }
   const fol = me && me.alive ? me : ps.find(p => p.id === V.spec);
   if (fol && fol.st !== 0) { circ(mx + fol.x * k, my + fol.y * k, 5); fs(me && me.alive ? '#ffe14d' : '#9fd0ff', 2); }
   const ig = ctx.createLinearGradient(0, my, 0, my + 18); ig.addColorStop(0, 'rgba(30,18,10,.35)'); ig.addColorStop(1, 'rgba(30,18,10,0)');
@@ -2212,6 +2334,19 @@ function drawHUD(me, ps, t, now, dt) {
   } else {
     TOUCH.btns = [];
     if (V.dead && !V.ended) drawLabel(W / 2, H - 50, `👀 관전 중: ${nm(V.spec)}   (${TOUCH.on ? '터치' : '클릭'}하면 다른 햄스터 보기)`, 20);
+  }
+  // 화면 밖 보급 상자 방향 (금색 화살표)
+  if (me && me.alive && me.st === 2) {
+    const Z = V.zoom;
+    const crates = [...[...V.drops.values()].map(d => ({ x: d.x, y: d.y })), ...[...V.items.values()].filter(it => it.type === 'supply')];
+    for (const c of crates) {
+      const sxp = W / 2 + (c.x - V.camX) * Z, syp = H / 2 + (c.y - V.camY) * Z;
+      if (sxp > 40 && sxp < W - 40 && syp > 40 && syp < H - 40) continue;
+      const ang = Math.atan2(syp - H / 2, sxp - W / 2), ex = clamp(sxp, 50, W - 50), ey = clamp(syp, 100, H - 80);
+      ctx.save(); ctx.translate(ex, ey); ctx.rotate(ang);
+      ctx.beginPath(); ctx.moveTo(20, 0); ctx.lineTo(-8, -13); ctx.lineTo(-8, 13); ctx.closePath(); fs('#ffd25e', 3); ctx.restore();
+      drawLabel(ex, ey + 24, `📦 ${Math.round(dist(c.x, c.y, me.x, me.y) / 10)}m`, 14, 1, '#ffe14d');
+    }
   }
   drawChatLog(now);
   EMO.toggle = null;
@@ -2818,10 +2953,15 @@ function runSelfTest() {
     if (location.hash.startsWith('#shottouch')) { TOUCH.on = true; me.bot = false; }
     const shotAt = (location.hash.match(/@(\d+)/) || [])[1];
     const limit = location.hash.startsWith('#shot') ? 60 * (shotAt ? +shotAt : 45) : 60 * 600;
-    let gave = !location.hash.includes('weap'), emoed = !location.hash.includes('emo');
+    let gave = !location.hash.includes('weap'), emoed = !location.hash.includes('emo'), dropped = !location.hash.includes('drop');
     for (let i = 0; i < limit && !G.over; i++) {
       G.step(1 / 60);
       if (!emoed && me.st === 'ground' && G.t > limit / 60 - 1.2) { emoed = true; hostEmote(0, 4); EMO.open = true; }   // 스크린샷용: 말풍선 + 막대
+      if (!dropped && me.st === 'ground' && G.t > limit / 60 - 1) {   // 스크린샷용: 떨어지는 상자 + 내려온 상자 + 황금 총
+        dropped = true; G.nDrops = DROP.max;
+        G.emit({ k: 'drop', id: 99, x: Math.round(me.x + 150), y: Math.round(me.y - 40), d: 2.5 });
+        G.addItem('supply', me.x - 260, me.y + 150); me.slots = ['golden', me.slots[1]]; me.mags[0] = 40; me.cur = 0; me.ammo = Math.max(me.ammo, 60);
+      }
       if (!gave && me.st === 'ground' && G.t > 30) {      // 스크린샷용: 새 무기를 손과 발밑에
         gave = true; me.slots = ['acorn', 'bubble']; me.mags = [3, 18]; me.ammo = 60; me.cur = 0;
         ['acorn', 'bubble', 'sling'].forEach((k, j) => G.addItem(k, me.x - 90 + j * 90, me.y + 110));
@@ -2831,7 +2971,8 @@ function runSelfTest() {
         if (e.k === 'kill') killLog.push(Math.round(G.t) + 's:' + e.w + (e.pl ? '#' + e.pl : ''));
         if (e.k === 'down') downs++;
         if (e.k === 'revive') revives++;
-        if (e.k === 'ex' || e.k === 'bub' || e.k === 'bnc' || e.k === 'emo') fx[e.k] = (fx[e.k] || 0) + 1;
+        if (['ex', 'bub', 'bnc', 'emo', 'drop', 'dland', 'sopen'].includes(e.k)) fx[e.k] = (fx[e.k] || 0) + 1;
+        if (e.k === 'sopen') fx.sopenAt = (fx.sopenAt || '') + Math.round(G.t) + 's(' + (G.byId.get(e.id).bot ? 'bot' : 'me') + ',' + e.w + ') ';
         if (e.k === 'sh') fx['sh_' + e.w] = (fx['sh_' + e.w] || 0) + 1;
         if ((e.k === 'kill' || e.k === 'down') && e.a >= 0 && G.byId.get(e.a).tm === G.byId.get(e.v).tm) ffBad++;
       }
